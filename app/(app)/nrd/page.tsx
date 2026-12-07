@@ -6,6 +6,7 @@ import { useAccess } from "@/components/AccessProvider";
 import { usePreferences } from "@/components/PreferencesProvider";
 import ProcessFeedback from "@/components/ProcessFeedback";
 import NrdSchedulesPanel from "@/components/NrdSchedulesPanel";
+import { brusselsMonth } from "@/lib/nrd-time";
 
 const NRD_TASKS = [
   "Prepare FMC234",
@@ -64,9 +65,9 @@ function formatHours(minutes: number) {
   return `${h}h ${String(m).padStart(2, "0")}m`;
 }
 
+// Months follow Belgian time, like the NRD routes that cut them.
 function getCurrentPeriodMonth() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  return brusselsMonth(new Date());
 }
 
 function getReportingMonths(locale: "en" | "fr" | "nl") {
@@ -75,10 +76,10 @@ function getReportingMonths(locale: "en" | "fr" | "nl") {
     month: "long",
     year: "numeric",
   });
-  const now = new Date();
+  const [year, month] = getCurrentPeriodMonth().split("-").map(Number);
 
   return Array.from({ length: 60 }, (_, offset) => {
-    const date = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+    const date = new Date(year, month - 1 - offset, 1);
     return {
       value: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`,
       label: formatter.format(date),

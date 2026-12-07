@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   brusselsDate,
   brusselsInstant,
+  brusselsMonth,
   nrdTaskStopsAt,
   scheduleOccurrence,
   type NrdSchedule,
@@ -28,11 +29,6 @@ const LOG_COLUMNS = "id,user_id,user_email,task,started_at,schedule_id,schedule_
 
 function minutesBetween(start: Date, end: Date) {
   return Math.max(1, Math.round((end.getTime() - start.getTime()) / 60_000));
-}
-
-// Same reporting month as the start route.
-function periodMonth(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
 
 async function closeLog(supabase: Client, log: NrdLog, endedAt: Date, autoStopped: boolean) {
@@ -141,7 +137,7 @@ export async function applyNrdSchedules(
       user_email: userEmail,
       task: schedule.task,
       started_at: start.toISOString(),
-      period_month: periodMonth(start),
+      period_month: brusselsMonth(start),
       schedule_id: schedule.id,
       schedule_date: date,
       ended_at: finished ? occurrence.end.toISOString() : null,

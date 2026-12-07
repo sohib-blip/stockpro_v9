@@ -46,14 +46,15 @@ describe("security headers", () => {
     expect(headers.get("Permissions-Policy")).toContain("camera=()");
   });
 
-  it("allows only the app, Google Fonts and its own Supabase project in production", () => {
+  it("allows only the app and its own Supabase project in production", () => {
     const csp = directives(
       buildContentSecurityPolicy({ isDev: false, supabaseUrl })
     );
     expect(csp.get("default-src")).toEqual(["'self'"]);
     expect(csp.get("script-src")).toEqual(["'self'", "'unsafe-inline'"]);
-    expect(csp.get("style-src")).toContain("https://fonts.googleapis.com");
-    expect(csp.get("font-src")).toContain("https://fonts.gstatic.com");
+    // IBM Plex Sans is self-hosted by next/font: no Google Fonts origin.
+    expect(csp.get("style-src")).toEqual(["'self'", "'unsafe-inline'"]);
+    expect(csp.get("font-src")).toEqual(["'self'", "data:"]);
     expect(csp.get("connect-src")).toEqual([
       "'self'",
       "https://enjuexample.supabase.co",

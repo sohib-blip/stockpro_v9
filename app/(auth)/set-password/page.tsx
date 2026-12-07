@@ -3,10 +3,12 @@
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { parseAuthCallbackSession } from "@/lib/auth-callback";
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import ProcessFeedback from "@/components/ProcessFeedback";
 
 export default function SetPasswordPage() {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
+  const router = useRouter();
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [message, setMessage] = useState("");
@@ -81,7 +83,7 @@ export default function SetPasswordPage() {
     }
 
     await supabase.auth.signOut({ scope: "local" });
-    window.location.href = "/login";
+    router.replace("/login");
   }
 
   return (

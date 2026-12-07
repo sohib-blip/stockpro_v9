@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import {
@@ -13,6 +14,7 @@ import ProcessFeedback, { type ProcessFeedbackKind } from "@/components/ProcessF
 
 export default function LoginPage() {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
+  const router = useRouter();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -49,7 +51,7 @@ export default function LoginPage() {
           cache: "no-store",
         }).catch(() => null);
         if (active?.ok) {
-          window.location.href = "/dashboard";
+          router.replace("/dashboard");
           return;
         }
       }
@@ -61,11 +63,11 @@ export default function LoginPage() {
     };
 
     check();
-  }, [supabase]);
+  }, [router, supabase]);
   function completeLogin(sessionId: string) {
     window.sessionStorage.setItem(STOCKPRO_SESSION_KEY, sessionId);
     setLoading(false);
-    window.location.href = "/dashboard";
+    router.replace("/dashboard");
   }
 
   async function signIn() {

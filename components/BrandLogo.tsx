@@ -26,7 +26,7 @@ export default function BrandLogo({
       />
 
       <span className="stockpro-brand-copy">
-        <span className="stockpro-brand-name">
+        <span className="stockpro-brand-name" translate="no">
           <span className="stockpro-brand-name-stock">Stock</span>
           <span className="stockpro-brand-name-pro">Pro</span>
         </span>

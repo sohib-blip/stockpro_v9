@@ -605,9 +605,7 @@ export default function ReturnsPage() {
                   {selectedHistoryBatch.return_ref || "Return batch"}
                 </h2>
                 <p>
-                  {selectedHistoryBatch.item_count} returned IMEI
-                  {selectedHistoryBatch.item_count === 1 ? "" : "s"} · {" "}
-                  {formatDateTime(selectedHistoryBatch.created_at)}
+                  {`${selectedHistoryBatch.item_count} returned IMEI${selectedHistoryBatch.item_count === 1 ? "" : "s"} · ${formatDateTime(selectedHistoryBatch.created_at)}`}
                 </p>
               </div>
               <button
@@ -917,7 +915,7 @@ export default function ReturnsPage() {
                     return (
                       <div className="returns-device-group" key={group.id}>
                         <div className="returns-device-group-header">
-                          <strong>Device group {index + 1}</strong>
+                          <strong>{`Device group ${index + 1}`}</strong>
                           {returnDeviceGroups.length > 1 ? (
                             <button
                               type="button"
@@ -950,7 +948,7 @@ export default function ReturnsPage() {
                           </label>
                           <label className="returns-imei-field">
                             Returned IMEIs <b>*</b>
-                            <span>{scanned} scanned</span>
+                            <span>{`${scanned} scanned`}</span>
                             <textarea
                               aria-label={
                                 index === 0
@@ -1143,7 +1141,7 @@ export default function ReturnsPage() {
                 disabled={busy || preview.valid_returns.length === 0}
                 className="prototype-button confirm"
               >
-                Confirm {preview.valid_returns.length} {statusLabel} Returns
+                {`Confirm ${preview.valid_returns.length} ${statusLabel} Returns`}
               </button>
             </div>
           </div>
@@ -1379,7 +1377,7 @@ export default function ReturnsPage() {
           >
             Previous
           </button>
-          <span>Page {historyCursorStack.length + 1}</span>
+          <span>{`Page ${historyCursorStack.length + 1}`}</span>
           <button
             type="button"
             disabled={!nextHistoryCursor}

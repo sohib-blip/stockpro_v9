@@ -995,7 +995,7 @@ export default function DashboardPage() {
           {allChartData.length > CHART_PAGE_SIZE && (
             <div className="dashboard-chart-pagination">
               <span>
-                {chartStart + 1}–{Math.min(chartStart + CHART_PAGE_SIZE, allChartData.length)} of {allChartData.length} devices
+                {`${chartStart + 1}–${Math.min(chartStart + CHART_PAGE_SIZE, allChartData.length)} of ${allChartData.length} devices`}
               </span>
               <div>
                 <button
@@ -1261,7 +1261,7 @@ export default function DashboardPage() {
             </table>
           </div>
           <div className="prototype-table-footer">
-            {filteredBins.length} device bins · all devices shown · click a row for box and floor detail
+            {`${filteredBins.length} device bins · all devices shown · click a row for box and floor detail`}
           </div>
       </article>
 
@@ -1269,7 +1269,7 @@ export default function DashboardPage() {
         <section className="prototype-card prototype-table-card drilldown-card">
           <div className="prototype-table-toolbar">
             <div>
-              <h2>Device {deviceName}</h2>
+              <h2>{`Device ${deviceName}`}</h2>
               <p>Box and floor detail</p>
             </div>
             <div className="prototype-page-actions">
@@ -1393,7 +1393,7 @@ export default function DashboardPage() {
         </div>
         <div className="prototype-table-footer dashboard-accessory-footer">
           <span>
-            Showing {visibleAccessories.length} of {filteredAccessories.length} inventory items
+            {`Showing ${visibleAccessories.length} of ${filteredAccessories.length} inventory items`}
           </span>
           {filteredAccessories.length > ACCESSORY_PREVIEW_SIZE && (
             <button

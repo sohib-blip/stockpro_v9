@@ -274,7 +274,7 @@ export default function PackagingInventoryPanel({
             </tbody>
           </table>
         </div>
-        <div className="prototype-table-footer">{filteredRows.length} of {rows.length} packaging formats</div>
+        <div className="prototype-table-footer">{`${filteredRows.length} of ${rows.length} packaging formats`}</div>
       </div>
 
       <PackagingRulesPanel packaging={rows} onFeedback={onFeedback} />

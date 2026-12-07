@@ -222,7 +222,7 @@ export default function ConnectionsPage() {
         </div>
 
         <div className="connections-pagination">
-          <span>{total} events · Page {page} of {totalPages}</span>
+          <span>{`${total} events · Page ${page} of ${totalPages}`}</span>
           <div>
             <button
               type="button"

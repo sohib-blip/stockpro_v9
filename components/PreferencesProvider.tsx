@@ -38,6 +38,8 @@ function DomTranslator({ locale }: { locale: Locale }) {
     let comparisonLocale = renderedLocale.current;
 
     const translateTextNode = (node: Text) => {
+      // Names such as the StockPro logo opt out with translate="no".
+      if (node.parentElement?.closest('[translate="no"]')) return;
       const current = node.nodeValue ?? "";
       const previousSource = originalText.current.get(node);
       const previousTranslation = previousSource

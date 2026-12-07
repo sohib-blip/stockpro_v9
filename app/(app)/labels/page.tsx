@@ -161,7 +161,7 @@ export default function LabelsPage() {
           <span>×</span>
           <input type="number" aria-label="Label height" value={hMm} onChange={(e) => setHMm(Number(e.target.value))} />
           <button type="button" className="prototype-button secondary" onClick={addLabel}>+ Add label</button>
-          <button type="button" className="prototype-button primary" onClick={downloadPdf}>Download all labels — PDF ({labels.length})</button>
+          <button type="button" className="prototype-button primary" onClick={downloadPdf}>{`Download all labels — PDF (${labels.length})`}</button>
         </div>
       </div>
 
@@ -227,7 +227,7 @@ export default function LabelsPage() {
               className="prototype-label-card"
             >
               <div className="flex items-center justify-between gap-3">
-                <div className="font-semibold">Label #{idx + 1}</div>
+                <div className="font-semibold">{`Label #${idx + 1}`}</div>
                 {labels.length > 1 && (
                   <button
                     onClick={() => removeLabel(l.id)}
@@ -293,7 +293,7 @@ export default function LabelsPage() {
         <div className="printed-label-preview">
           <strong>{devices.find((device) => device.device_id === labels[0]?.device_id)?.device || "Device bin"}</strong>
           <span>{labels[0]?.box || "Box number"}</span>
-          <small>{extractImeis(labels[0]?.imeisText || "").length} IMEIs · {new Date().toLocaleDateString("en-GB")}</small>
+          <small>{`${extractImeis(labels[0]?.imeisText || "").length} IMEIs · ${new Date().toLocaleDateString("en-GB")}`}</small>
           <div className="printed-label-footer">
             <code>{extractImeis(labels[0]?.imeisText || "").slice(0, 2).join("\n") || "No IMEIs yet"}</code>
             <i aria-hidden="true" />

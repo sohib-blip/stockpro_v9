@@ -384,7 +384,7 @@ async function stopTaskWithCorrection() {
       <div className="space-y-5 p-5">
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm">
           <div className="font-semibold text-amber-300">
-            This NRD has been active for {formatTimer(seconds)}.
+            {`This NRD has been active for ${formatTimer(seconds)}.`}
           </div>
 
           <div className="mt-2 text-slate-300">
@@ -580,7 +580,7 @@ async function stopTaskWithCorrection() {
             <div className="text-slate-400">Active task</div>
             <div className="font-semibold mt-1">{active.task}</div>
             <div className="text-xs text-slate-500 mt-1">
-              Started at: {new Date(active.started_at).toLocaleString("en-GB")}
+              {`Started at: ${new Date(active.started_at).toLocaleString("en-GB")}`}
             </div>
           </div>
         )}
@@ -722,7 +722,7 @@ async function stopTaskWithCorrection() {
         <div className="flex justify-between items-center">
           <div className="font-semibold">My NRD History</div>
           <div className="text-xs text-slate-400">
-            Last {history.length} activities
+            {`Last ${history.length} activities`}
           </div>
         </div>
 

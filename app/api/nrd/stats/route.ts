@@ -3,6 +3,7 @@ import { syncNrdForReader } from "@/lib/nrd-sync";
 import { createClient } from "@supabase/supabase-js";
 import { resolveApiUserEmail } from "@/lib/api-identity";
 import { errorMessage } from "@/lib/error-message";
+import { nrdMonthRange } from "@/lib/nrd-time";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,26 +23,6 @@ type NrdLogRow = {
   duration_minutes: number | null;
 };
 
-function getMonthRange(periodMonth?: string | null) {
-  const now = new Date();
-
-  const month =
-    periodMonth && /^\d{4}-\d{2}$/.test(periodMonth)
-      ? periodMonth
-      : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-
-  const [year, monthNumber] = month.split("-").map(Number);
-
-  const start = new Date(Date.UTC(year, monthNumber - 1, 1));
-  const end = new Date(Date.UTC(year, monthNumber, 1));
-
-  return {
-    period_month: month,
-    start: start.toISOString(),
-    end: end.toISOString(),
-  };
-}
-
 export async function GET(req: Request) {
   try {
     const url = new URL(req.url);
@@ -52,7 +33,7 @@ export async function GET(req: Request) {
     );
     const periodMonth = url.searchParams.get("period_month");
 
-    const range = getMonthRange(periodMonth);
+    const range = nrdMonthRange(periodMonth);
     // Forgotten tasks end at 17:00 and scheduled tasks are recorded first.
     await syncNrdForReader(supabase, userEmail);
 

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getApiIdentity, resolveApiUserEmail } from "@/lib/api-identity";
 import { trySyncNrdForUser } from "@/lib/nrd-sync";
-import { isAfterNrdDayEnd } from "@/lib/nrd-time";
+import { brusselsMonth, isAfterNrdDayEnd } from "@/lib/nrd-time";
 import { errorMessage } from "@/lib/error-message";
 
 export const runtime = "nodejs";
@@ -16,10 +16,6 @@ function sb() {
   return createClient(SUPABASE_URL, SERVICE_ROLE, {
     auth: { persistSession: false },
   });
-}
-
-function getPeriodMonth(date = new Date()) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
 
 export async function POST(req: Request) {
@@ -77,7 +73,7 @@ export async function POST(req: Request) {
         user_email: userEmail,
         task,
         started_at: startedAt.toISOString(),
-        period_month: getPeriodMonth(startedAt),
+        period_month: brusselsMonth(startedAt),
       })
       .select("*")
       .single();

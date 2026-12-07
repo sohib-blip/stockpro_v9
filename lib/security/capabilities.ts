@@ -43,8 +43,14 @@ export const AUTHORIZATION_CAPABILITIES = {
     projection: ["writable bin fields"],
     roles: [],
     permissions: ["can_bins"],
-    enforcement: ["rls"],
-    routes: [],
+    // Browser sessions cannot write bins (20261207120000); only these routes can.
+    enforcement: ["api", "handler", "server-only"],
+    routes: [
+      { method: "POST", pathname: "/api/bins/create" },
+      { method: "POST", pathname: "/api/bins/delete" },
+      { method: "POST", pathname: "/api/bins/dispatch-details" },
+      { method: "POST", pathname: "/api/bins/update-min-stock" },
+    ],
   },
   "inventory.item-match": {
     description: "Return only requested IMEIs that already exist.",

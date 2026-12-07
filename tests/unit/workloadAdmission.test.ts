@@ -81,7 +81,7 @@ describe("workload admission failure behavior", () => {
     expect(JSON.stringify(parameters)).not.toContain("192.0.2.10");
   });
 
-  it("hashes with the dedicated secret and falls back to the service-role key", async () => {
+  it("hashes with the dedicated secret and never falls back to the service-role key", async () => {
     const digest = (secret: string) =>
       createHmac("sha256", secret).update("operator@example.test").digest("hex");
     mocks.rpc.mockResolvedValue({
@@ -89,7 +89,6 @@ describe("workload admission failure behavior", () => {
       error: null,
     });
     const savedServiceRole = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    vi.spyOn(console, "warn").mockImplementation(() => {});
     const call = () =>
       acquireWorkloadLease(
         new Request("https://stockpro.test/api/auth/login"),
@@ -105,9 +104,14 @@ describe("workload admission failure behavior", () => {
       );
 
       delete process.env.WORKLOAD_BUDGET_HASH_SECRET;
-      await expect(call()).resolves.toEqual({ ok: true, leaseId: "lease-1" });
-      expect(mocks.rpc.mock.calls[1][1].p_principal_hash).toBe(
-        digest("unit-test-service-role")
+      await expect(call()).resolves.toMatchObject({
+        ok: false,
+        status: 503,
+        reason: "budget_unavailable",
+      });
+      expect(mocks.rpc).toHaveBeenCalledTimes(1);
+      expect(console.error).toHaveBeenCalledWith(
+        "Workload admission unavailable: WORKLOAD_BUDGET_HASH_SECRET is not set"
       );
     } finally {
       if (savedServiceRole === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;

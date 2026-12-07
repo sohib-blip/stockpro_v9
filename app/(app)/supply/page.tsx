@@ -691,14 +691,14 @@ async function openDetails(row: SupplyOrderRow) {
                     {item.product_name}
                   </span>
                   <span className="ml-2 text-xs text-slate-500">
-                    {item.qty} pcs
+                    {`${item.qty} pcs`}
                   </span>
                 </div>
               ))}
 
               {(row.supply_items || []).length > 2 && (
                 <div className="text-xs text-slate-500">
-                  +{row.supply_items.length - 2} more
+                  {`+${row.supply_items.length - 2} more`}
                 </div>
               )}
             </div>
@@ -764,8 +764,7 @@ async function openDetails(row: SupplyOrderRow) {
 
 <div className="prototype-pagination">
   <div>
-    Showing {(page - 1) * pageSize + 1}-
-    {Math.min(page * pageSize, sortedRows.length)} of {sortedRows.length}
+    {`Showing ${(page - 1) * pageSize + 1}-${Math.min(page * pageSize, sortedRows.length)} of ${sortedRows.length}`}
   </div>
 
   <div className="flex gap-2">
@@ -778,7 +777,7 @@ async function openDetails(row: SupplyOrderRow) {
     </button>
 
     <div className="px-3 py-2">
-      Page {page} / {totalPages}
+      {`Page ${page} / ${totalPages}`}
     </div>
 
     <button
@@ -1097,7 +1096,7 @@ async function openDetails(row: SupplyOrderRow) {
                   <div className="text-xs text-slate-500">{item.product_type}</div>
                 </div>
 
-                <div className="font-bold">{item.qty} pcs</div>
+                <div className="font-bold">{`${item.qty} pcs`}</div>
               </div>
             ))}
           </div>

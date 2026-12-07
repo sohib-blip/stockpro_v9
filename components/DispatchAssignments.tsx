@@ -295,7 +295,7 @@ export default function DispatchAssignments({
         <div>
           <span className="prototype-eyebrow">My orders today</span>
           <strong>
-            {myOrders.length} order{myOrders.length === 1 ? "" : "s"} · {myOrders.reduce((total, order) => total + order.deviceCount, 0)} devices
+            {`${myOrders.length} order${myOrders.length === 1 ? "" : "s"} · ${myOrders.reduce((total, order) => total + order.deviceCount, 0)} devices`}
           </strong>
           <span>{myOrders.length ? myOrders.map((order) => order.orderId).join(", ") : "No order is assigned to you yet."}</span>
         </div>
@@ -317,7 +317,7 @@ export default function DispatchAssignments({
               <option value="">Select a model</option>
               {models.map((entry) => (
                 <option key={entry.model} value={entry.model}>
-                  {entry.model} ({entry.devices} devices)
+                  {`${entry.model} (${entry.devices} devices)`}
                 </option>
               ))}
             </select>
@@ -350,7 +350,7 @@ export default function DispatchAssignments({
         <div className="is-all">
           <strong>All orders</strong>
           <span>
-            {plan.orders.length} order{plan.orders.length === 1 ? "" : "s"} · {allDeviceCount} devices
+            {`${plan.orders.length} order${plan.orders.length === 1 ? "" : "s"} · ${allDeviceCount} devices`}
           </span>
           <button
             type="button"
@@ -365,7 +365,7 @@ export default function DispatchAssignments({
           <div key={total.assigneeId ?? "unassigned"} className={total.assigneeId ? "" : "is-unassigned"}>
             <strong>{total.assigneeEmail ?? "Unassigned"}</strong>
             <span>
-              {total.orders} order{total.orders === 1 ? "" : "s"} · {total.devices} devices
+              {`${total.orders} order${total.orders === 1 ? "" : "s"} · ${total.devices} devices`}
             </span>
             {total.assigneeId && total.assigneeId !== me?.id ? (
               <button

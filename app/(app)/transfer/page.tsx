@@ -303,7 +303,7 @@ export default function TransferPage() {
           <div className="prototype-preview-content">
             <div className="prototype-preview-heading">
               <div className="font-semibold text-lg">Transfer Preview</div>
-              <div>{preview.total_boxes} boxes • {preview.total_items} IMEIs</div>
+              <div>{`${preview.total_boxes} boxes • ${preview.total_items} IMEIs`}</div>
             </div>
 
             <div className="prototype-preview-table-scroll">

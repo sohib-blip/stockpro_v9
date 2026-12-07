@@ -435,7 +435,7 @@ useEffect(() => {
       return;
     }
 
-    startBusy("Import en cours…");
+    startBusy("Importing…");
     setErr("");
     setManualMsg("");
 
@@ -804,7 +804,7 @@ setManualMsg("");
           </select>
         </div>
 
-        <div className="prototype-field-heading"><label htmlFor="manual-imeis">{isMatrixIqBin(binNameOf(manualDevice)) ? "Serial numbers (12 digits) — scan or paste, one per line" : "IMEIs — scan or paste, one per line"}</label><span>{extractManualImeis(manualImeis).length} detected</span></div>
+        <div className="prototype-field-heading"><label htmlFor="manual-imeis">{isMatrixIqBin(binNameOf(manualDevice)) ? "Serial numbers (12 digits) — scan or paste, one per line" : "IMEIs — scan or paste, one per line"}</label><span>{`${extractManualImeis(manualImeis).length} detected`}</span></div>
         <textarea
           ref={manualImeisInputRef}
           id="manual-imeis"
@@ -915,7 +915,7 @@ setManualMsg("");
             <div className="space-y-2">
               <div className="flex items-center gap-3">
                 <div className="font-semibold">
-                  Preview: {excelTotals.boxes} boxes • {excelTotals.imeis} IMEIs
+                  {`Preview: ${excelTotals.boxes} boxes • ${excelTotals.imeis} IMEIs`}
                 </div>
 
                 {(result?.unknown_bins_preview?.length ?? 0) > 0 || allExcelImeisAlreadyInStock ? (
@@ -980,7 +980,7 @@ setManualMsg("");
                       >
                         <div className="font-semibold">{b.box_no}</div>
                         <div className="text-[11px] text-slate-400">{b.device || "—"}</div>
-                        <div className="text-[11px] text-slate-500">{b.imeis} IMEIs</div>
+                        <div className="text-[11px] text-slate-500">{`${b.imeis} IMEIs`}</div>
                       </div>
                     ))}
                   </div>
@@ -1018,17 +1018,17 @@ setManualMsg("");
         <div className="prototype-preview-card">
           <div className="prototype-success-banner">
             <span>✓</span>
-            <div><strong>Preview ready — no blocking problems</strong><p>{manualPreview.valid_new} devices will be added to stock.</p></div>
+            <div><strong>Preview ready — no blocking problems</strong><p>{`${manualPreview.valid_new} devices will be added to stock.`}</p></div>
           </div>
           <div className="prototype-preview-chips">
-            <span className="success">{manualPreview.valid_new} valid</span>
-            <span>{manualPreview.duplicates} duplicates</span>
+            <span className="success">{`${manualPreview.valid_new} valid`}</span>
+            <span>{`${manualPreview.duplicates} duplicates`}</span>
             <span>1 box</span>
           </div>
           <div className="prototype-preview-summary">
             <div><span>Device bin</span><strong>{manualPreview.bin_name || "—"}</strong></div>
             <div><span>Box</span><strong>{manualPreview.box_code || "—"}</strong></div>
-            <div><span>Floor</span><strong>Floor {manualPreview.floor || "—"}</strong></div>
+            <div><span>Floor</span><strong>{`Floor ${manualPreview.floor || "—"}`}</strong></div>
             <div><span>New IMEIs</span><strong>{manualPreview.valid_new}</strong></div>
           </div>
           <IncludedAccessoriesPreview
@@ -1200,7 +1200,7 @@ setManualMsg("");
   </button>
 
   <div className="text-sm text-slate-400">
-    Page {page}
+    {`Page ${page}`}
   </div>
 
   <button

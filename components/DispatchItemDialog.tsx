@@ -200,7 +200,7 @@ export default function DispatchItemDialog({
         <form className="packaging-dialog-form" onSubmit={submit}>
           {(hardwareType || deviceType) && (
             <small className="packaging-field-wide dispatch-resolve-context">
-              Hardware Type: {hardwareType || "—"} · Device Type: {deviceType || "—"}
+              {`Hardware Type: ${hardwareType || "—"} · Device Type: ${deviceType || "—"}`}
             </small>
           )}
 

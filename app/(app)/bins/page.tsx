@@ -703,7 +703,7 @@ export default function BinsPage() {
         </aside>
         <div className="prototype-card prototype-history-card space-y-4">
           <div className="flex items-center justify-between">
-            <div className="font-semibold">Automatic Accessory Rules for {selectedDevice.name}</div>
+            <div className="font-semibold">{`Automatic Accessory Rules for ${selectedDevice.name}`}</div>
 
             <button
               onClick={() => setSelectedDevice(null)}
@@ -1080,7 +1080,7 @@ export default function BinsPage() {
                           {bin.name}
                           {(bin.kinesis_names || []).length > 0 && (
                             <div className="text-xs text-slate-500">
-                              Kinesis: {(bin.kinesis_names || []).join(" · ")}
+                              {`Kinesis: ${(bin.kinesis_names || []).join(" · ")}`}
                             </div>
                           )}
                         </>

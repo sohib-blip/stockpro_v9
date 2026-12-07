@@ -515,7 +515,7 @@ export default function AccessoriesPage() {
                 <option value="">Select accessory</option>
                 {accessories.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.name} — stock {a.current_stock ?? 0}
+                    {`${a.name} — stock ${a.current_stock ?? 0}`}
                   </option>
                 ))}
               </select>

@@ -219,11 +219,16 @@ export default function BinsPage() {
     setLoading(true);
     setFeedback(null);
     const binName = newBin.trim();
-    const { error } = await supabase.from("bins").insert({ name: binName });
+    const response = await apiFetch("/api/bins/create", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: binName }),
+    });
 
-    if (error) {
+    const json = await response.json().catch(() => null);
+    if (!response.ok || !json?.ok) {
       setLoading(false);
-      showSetupError(error.message || "Device bin creation failed");
+      showSetupError(json?.error || "Device bin creation failed");
       return;
     }
 
@@ -301,9 +306,14 @@ export default function BinsPage() {
   async function deleteBin(id: string) {
     setFeedback(null);
     const binName = bins.find((bin) => bin.id === id)?.name || "Device bin";
-    const { error } = await supabase.from("bins").delete().eq("id", id);
-    if (error) {
-      showSetupError(error.message || "Device bin deletion failed");
+    const response = await apiFetch("/api/bins/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+    const json = await response.json().catch(() => null);
+    if (!response.ok || !json?.ok) {
+      showSetupError(json?.error || "Device bin deletion failed");
       return;
     }
     await loadBins();

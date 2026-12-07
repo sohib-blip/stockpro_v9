@@ -73,6 +73,77 @@ describe("theme and language preferences", () => {
     expect(translateUiText("fr", "Short by 4")).toBe("Manque de 4");
   });
 
+  it("translates the Dispatch Planning screen and its counted sentences", () => {
+    expect(translateUiText("fr", "Dispatch Planning")).toBe(
+      "Planification des expéditions"
+    );
+    expect(translateUiText("nl", "Dispatch History")).toBe("Verzendgeschiedenis");
+    expect(translateUiText("fr", "Confirm the dispatch")).toBe(
+      "Confirmer l’expédition"
+    );
+    expect(translateUiText("nl", "Clear Preview")).toBe("Voorbeeld wissen");
+    expect(translateUiText("fr", "Undo this dispatch batch?")).toBe(
+      "Annuler ce lot d’expédition ?"
+    );
+    expect(
+      translateUiText("fr", "2 packaging issues block confirmation")
+    ).toBe("2 problème(s) d’emballage bloque(nt) la confirmation");
+    expect(translateUiText("nl", "7 packages · 1 format")).toBe(
+      "7 verpakkingen · 1 formaat/formaten"
+    );
+    expect(
+      translateUiText(
+        "fr",
+        "5 orders were grouped by Order ID. 3 required accessories were added to the volume calculation. 2 orders already deducted earlier are ignored. Review the packaging deduction before confirming."
+      )
+    ).toBe(
+      "5 commandes regroupées par n° de commande. 3 accessoires nécessaires ajoutés au calcul du volume. 2 commandes déjà retirées avant sont ignorées. Vérifiez le retrait des emballages avant de confirmer."
+    );
+    expect(translateUiText("nl", "1 order · 3 devices")).toBe(
+      "1 bestelling(en) · 3 toestellen"
+    );
+  });
+
+  it("translates captured terms inside dynamic sentences", () => {
+    expect(translateUiText("fr", "Confirm 3 Damaged Returns")).toBe(
+      "Confirmer 3 retour(s) — Endommagé"
+    );
+    expect(
+      translateUiText(
+        "nl",
+        "Disposed return recorded: 2 IMEIs logged with no stock change."
+      )
+    ).toBe(
+      "Retour \"Afgevoerd\" geregistreerd: 2 IMEI's vastgelegd zonder voorraadwijziging."
+    );
+    expect(
+      translateUiText("fr", "5 IMEIs imported · 0 skipped · Manual inbound")
+    ).toBe("5 IMEI importés · 0 ignorés · Entrée manuelle");
+    expect(translateUiText("nl", "Every Monday")).toBe("Elke maandag");
+    expect(
+      translateUiText("fr", "1 box moved to Cabinet. History is up to date.")
+    ).toBe("1 carton(s) transféré(s) vers Cabinet. L’historique est à jour.");
+  });
+
+  it("renders counted sentences as one text node so they can be translated", () => {
+    // React renders "Users ({n})" as three text nodes; the DOM translator only
+    // sees whole text nodes, so these sentences must stay template literals.
+    const read = (...parts: string[]) =>
+      readFileSync(join(process.cwd(), ...parts), "utf8");
+    expect(read("app", "(app)", "dashboard", "page.tsx")).toContain(
+      "{`Showing ${visibleAccessories.length} of ${filteredAccessories.length} inventory items`}"
+    );
+    expect(read("app", "(app)", "admin", "page.tsx")).toContain(
+      "{`Users (${users.length})`}"
+    );
+    expect(read("app", "(app)", "nrd", "page.tsx")).toContain(
+      "{`Last ${history.length} activities`}"
+    );
+    expect(read("app", "(app)", "labels", "page.tsx")).toContain(
+      "{`Download all labels — PDF (${labels.length})`}"
+    );
+  });
+
   it("persists device-local theme and locale choices", () => {
     const provider = readFileSync(
       join(process.cwd(), "components", "PreferencesProvider.tsx"),

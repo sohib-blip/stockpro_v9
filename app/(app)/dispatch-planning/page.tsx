@@ -1014,7 +1014,7 @@ export default function DispatchPlanningPage() {
                 {preview.plan.blockers.length > 0 ? (
                   <details className="dispatch-blockers" role="alert">
                     <summary>
-                      {preview.plan.blockers.length} packaging issue{preview.plan.blockers.length === 1 ? "" : "s"} block confirmation
+                      {`${preview.plan.blockers.length} packaging issue${preview.plan.blockers.length === 1 ? "" : "s"} block confirmation`}
                     </summary>
                     <div className="dispatch-blocker-list">
                       {preview.plan.blockers.map((blocker) => <div key={blocker}>{blocker}</div>)}
@@ -1053,9 +1053,9 @@ export default function DispatchPlanningPage() {
                       onClick={() => setPickingOpen(true)}
                       disabled={pickingRows.length === 0}
                     >
-                      Picking Summary · {pickingRows.length}
+                      {`Picking Summary · ${pickingRows.length}`}
                       {pickingAttentionCount > 0 ? (
-                        <span>{pickingAttentionCount} attention</span>
+                        <span>{`${pickingAttentionCount} attention`}</span>
                       ) : null}
                     </button>
                   </div>
@@ -1130,9 +1130,9 @@ export default function DispatchPlanningPage() {
                                         ) : null}
                                         {options.map((option) => (
                                           <option key={option.id} value={option.id}>
-                                            {option.name} · {formatPackageDimensions(option)} · {option.availableStock} available · {eligibleIds.has(option.id)
+                                            {`${option.name} · ${formatPackageDimensions(option)} · ${option.availableStock} available · ${eligibleIds.has(option.id)
                                               ? "calculated fit"
-                                              : "manual override"}
+                                              : "manual override"}`}
                                           </option>
                                         ))}
                                       </select>
@@ -1264,7 +1264,7 @@ export default function DispatchPlanningPage() {
             <div className="dispatch-package-summary-title">
               <span>Packaging deduction</span>
               <strong>
-                {preview.plan.totalPackages} packages · {preview.plan.packageUsage.length} format{preview.plan.packageUsage.length === 1 ? "" : "s"}
+                {`${preview.plan.totalPackages} packages · ${preview.plan.packageUsage.length} format${preview.plan.packageUsage.length === 1 ? "" : "s"}`}
               </strong>
             </div>
             <div className="dispatch-package-summary-list">
@@ -1417,7 +1417,7 @@ export default function DispatchPlanningPage() {
                   <span>{total.category}</span>
                   <strong>{formatNumber(total.required)}</strong>
                   <small>
-                    {total.rows} item{total.rows === 1 ? "" : "s"}
+                    {`${total.rows} item${total.rows === 1 ? "" : "s"}`}
                   </small>
                 </div>
               ))}

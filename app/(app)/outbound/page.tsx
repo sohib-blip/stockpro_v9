@@ -353,7 +353,7 @@ if (!actorId) {
       {/* MANUAL */}
       {inputMode === "manual" && (
       <div className="prototype-input-card">
-        <div className="prototype-field-heading"><label htmlFor="outbound-imeis">IMEIs — scan or paste, one per line</label><span>{deviceIdsInText(imeiInput).length} detected</span></div>
+        <div className="prototype-field-heading"><label htmlFor="outbound-imeis">IMEIs — scan or paste, one per line</label><span>{`${deviceIdsInText(imeiInput).length} detected`}</span></div>
         <textarea
           id="outbound-imeis"
           aria-label="Outbound IMEIs"
@@ -398,12 +398,12 @@ if (!actorId) {
     <div className="prototype-preview-content">
     <div className="prototype-preview-heading">
       <div className="font-semibold">
-        Preview ({previewSource})
+        {`Preview (${previewSource})`}
       </div>
       <div>
-        {preview.totalDetected ?? 0} device IMEIs
+        {`${preview.totalDetected ?? 0} device IMEIs`}
         {(preview.ignored_rows ?? 0) > 0 && (
-          <span> · {preview.ignored_rows} accessory/service rows ignored</span>
+          <span>{` · ${preview.ignored_rows} accessory/service rows ignored`}</span>
         )}
       </div>
     </div>
@@ -645,7 +645,7 @@ if (!actorId) {
   </button>
 
   <div className="text-sm text-slate-400">
-    Page {page}
+    {`Page ${page}`}
   </div>
 
   <button

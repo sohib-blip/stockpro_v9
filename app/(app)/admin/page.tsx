@@ -241,7 +241,7 @@ export default function AdminPage() {
 
       <section className="prototype-card admin-users-card">
         <div className="admin-users-heading">
-          <h2 className="font-semibold">Users ({users.length})</h2>
+          <h2 className="font-semibold">{`Users (${users.length})`}</h2>
           <button onClick={loadUsers} className="text-sm text-indigo-300 hover:text-indigo-200">
             Refresh
           </button>
@@ -265,7 +265,7 @@ export default function AdminPage() {
                       )}
                     </div>
                     <div className="mt-1 text-xs text-slate-500">
-                      Last sign-in: {user.last_sign_in_at ? new Date(user.last_sign_in_at).toLocaleString("en-GB") : "Never"}
+                      {`Last sign-in: ${user.last_sign_in_at ? new Date(user.last_sign_in_at).toLocaleString("en-GB") : "Never"}`}
                     </div>
                   </div>
 

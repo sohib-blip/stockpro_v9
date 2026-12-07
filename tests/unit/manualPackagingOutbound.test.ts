@@ -104,7 +104,7 @@ describe("manual packaging outbound", () => {
     expect(translateUiText("fr", "Manual packaging outbound")).toBe("Sortie manuelle d’emballages");
     expect(translateUiText("fr", "Radius Box Small — 550 available")).toBe("Radius Box Small — 550 disponibles");
     expect(translateUiText("nl", "7 packages deducted. You can undo it in Dispatch History.")).toBe(
-      "7 verpakkingen afgeboekt. U kunt dit ongedaan maken in Dispatch History."
+      "7 verpakkingen afgeboekt. U kunt dit ongedaan maken in de verzendgeschiedenis."
     );
   });
 });

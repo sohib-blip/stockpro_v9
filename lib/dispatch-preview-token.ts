@@ -10,23 +10,16 @@ export type DispatchPreviewTokenPayload = {
   orders: DispatchOrder[];
 };
 
-let warnedAboutFallback = false;
-
-// Dedicated signing secret. Until DISPATCH_PREVIEW_SECRET is set in an
-// environment, previews keep being signed with the service-role key so that
-// nothing breaks; a server log line reminds us to add the dedicated secret.
+// Dedicated signing secret, different in each environment. There is no
+// fallback: without it, previews cannot be signed or checked.
 function secret() {
   const dedicated = process.env.DISPATCH_PREVIEW_SECRET;
-  if (dedicated) return dedicated;
-  const fallback = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!fallback) throw new Error("Dispatch preview signing secret is unavailable");
-  if (!warnedAboutFallback) {
-    warnedAboutFallback = true;
-    console.warn(
-      "DISPATCH_PREVIEW_SECRET is not set: dispatch previews are signed with the service-role key"
+  if (!dedicated) {
+    throw new Error(
+      "DISPATCH_PREVIEW_SECRET is not set: dispatch previews cannot be signed"
     );
   }
-  return fallback;
+  return dedicated;
 }
 
 export function createDispatchPreviewToken(

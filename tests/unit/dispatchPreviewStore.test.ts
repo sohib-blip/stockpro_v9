@@ -8,7 +8,7 @@ const read = (path: string) => readFileSync(join(process.cwd(), path), "utf8");
 
 describe("kept dispatch preview", () => {
   it("reads when the signed preview token expires", () => {
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||= "test-signing-secret";
+    process.env.DISPATCH_PREVIEW_SECRET ||= "test-signing-secret";
     const before = Date.now();
     const token = createDispatchPreviewToken({
       sourceHash: "hash",

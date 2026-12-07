@@ -3338,6 +3338,24 @@ body {
   min-width: 760px;
 }
 
+.inventory-bins-table-scroll .bins-col-name {
+  min-width: 140px;
+}
+
+.inventory-bins-table-scroll .bins-col-dims {
+  min-width: 150px;
+  white-space: nowrap;
+}
+
+.inventory-bins-table-scroll .bins-col-kinesis {
+  min-width: 180px;
+}
+
+.inventory-bins-table-scroll .bins-col-actions {
+  min-width: 230px;
+  white-space: nowrap;
+}
+
 /* Packaging inventory */
 .packaging-inventory {
   display: flex;
@@ -6290,33 +6308,9 @@ main.min-h-screen {
     width: 100% !important;
   }
 
-  .inventory-bins-table-scroll table {
-    min-width: 100%;
-    table-layout: fixed;
-  }
-
-  .inventory-bins-table-scroll th:first-child,
-  .inventory-bins-table-scroll td:first-child {
-    width: 50%;
-  }
-
-  .inventory-bins-table-scroll th:last-child,
-  .inventory-bins-table-scroll td:last-child {
-    width: 50%;
-    white-space: nowrap;
-  }
-
   .inventory-bins-table-scroll th,
   .inventory-bins-table-scroll td {
     padding-inline: 10px !important;
-  }
-
-  .inventory-bins-table-scroll td:last-child {
-    font-size: 11px;
-  }
-
-  .inventory-bins-table-scroll td:last-child button + button {
-    margin-left: 6px;
   }
 
   .prototype-page-actions,

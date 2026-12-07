@@ -601,10 +601,10 @@ export default function BinsPage() {
           <table className="w-full text-sm">
             <thead className="bg-slate-900">
               <tr>
-                <th className="text-left p-3">Name</th>
-                <th className="text-left p-3">Dispatch Dimensions</th>
-                <th className="text-left p-3">Kinesis Names</th>
-                <th className="text-right p-3">Actions</th>
+                <th className="bins-col-name text-left p-3">Name</th>
+                <th className="bins-col-dims text-left p-3">Dispatch Dimensions</th>
+                <th className="bins-col-kinesis text-left p-3">Kinesis Names</th>
+                <th className="bins-col-actions text-right p-3">Actions</th>
               </tr>
             </thead>
 
@@ -613,15 +613,15 @@ export default function BinsPage() {
                 const isEditingDevice = editingDeviceId === bin.id;
                 return (
                 <tr key={bin.id} className="border-t border-slate-800">
-                  <td className="p-3">{bin.name}</td>
-                  <td className="p-3">
+                  <td className="bins-col-name p-3">{bin.name}</td>
+                  <td className="bins-col-dims p-3">
                     {isEditingDevice ? (
                       <DimensionInputs form={deviceForm} onChange={setDeviceForm} />
                     ) : (
                       binDimensions(bin)
                     )}
                   </td>
-                  <td className="p-3">
+                  <td className="bins-col-kinesis p-3">
                     {isEditingDevice ? (
                       <input
                         aria-label="Kinesis names"
@@ -634,7 +634,7 @@ export default function BinsPage() {
                       (bin.kinesis_names || []).join(" · ") || "—"
                     )}
                   </td>
-                  <td className="p-3 text-right space-x-4">
+                  <td className="bins-col-actions p-3 text-right space-x-4">
                     {isEditingDevice ? (
                       <>
                         <button

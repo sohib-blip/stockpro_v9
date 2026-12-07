@@ -97,7 +97,7 @@ describe("theme and language preferences", () => {
         "5 orders were grouped by Order ID. 3 required accessories were added to the volume calculation. 2 orders already deducted earlier are ignored. Review the packaging deduction before confirming."
       )
     ).toBe(
-      "5 commandes regroupées par n° de commande. 3 accessoires nécessaires ajoutés au calcul du volume. 2 commandes déjà retirées avant sont ignorées. Vérifiez le retrait des emballages avant de confirmer."
+      "5 commande(s) regroupée(s) par n° de commande. 3 accessoire(s) nécessaire(s) ajouté(s) au calcul du volume. 2 commande(s) déjà retirée(s) avant ignorée(s). Vérifiez le retrait des emballages avant de confirmer."
     );
     expect(translateUiText("nl", "1 order · 3 devices")).toBe(
       "1 bestelling(en) · 3 toestellen"

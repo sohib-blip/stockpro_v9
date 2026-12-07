@@ -649,7 +649,6 @@ test.describe.serial("StockPro staging end-to-end", () => {
       { method: "POST", pathname: "/api/returns/confirm" },
       { method: "POST", pathname: "/api/transfer/preview" },
       { method: "POST", pathname: "/api/transfer/confirm" },
-      { method: "POST", pathname: "/api/transfer/box-preview" },
       { method: "POST", pathname: "/api/accessories/outbound/manual" },
       { method: "POST", pathname: "/api/accessory-bins/create" },
       { method: "POST", pathname: "/api/accessory-bins/update" },
@@ -665,7 +664,6 @@ test.describe.serial("StockPro staging end-to-end", () => {
       { method: "POST", pathname: "/api/bins/templates/save" },
       { method: "POST", pathname: "/api/bins/templates/delete" },
       { method: "POST", pathname: "/api/bins/update-min-stock" },
-      { method: "POST", pathname: "/api/dashboard/min-stock" },
       { method: "POST", pathname: "/api/labels/generate" },
       { method: "POST", pathname: "/api/nrd/start" },
       { method: "POST", pathname: "/api/nrd/stop" },
@@ -1548,7 +1546,7 @@ test.describe.serial("StockPro staging end-to-end", () => {
     });
   });
 
-  test("retires unaudited legacy inventory mutations", async ({ request }) => {
+  test("no longer serves the removed legacy inventory mutations", async ({ request }) => {
     const operatorToken = await accessTokenFor(run.users.operator);
     const itemBefore = await readItem(run.manualImei);
     expect(itemBefore?.status).toBe("IN");
@@ -1560,7 +1558,8 @@ test.describe.serial("StockPro staging end-to-end", () => {
         shipment_ref: `E2E-LEGACY-${run.stamp}`,
       },
     });
-    expect(outboundResponse.status()).toBe(410);
+    // The routes are deleted: an authorized user gets 404, anyone else 403.
+    expect([403, 404]).toContain(outboundResponse.status());
 
     const transferResponse = await request.post("/api/transfer/box", {
       headers: { Authorization: `Bearer ${operatorToken}` },
@@ -1570,7 +1569,7 @@ test.describe.serial("StockPro staging end-to-end", () => {
         target_floor: "6",
       },
     });
-    expect(transferResponse.status()).toBe(410);
+    expect([403, 404]).toContain(transferResponse.status());
 
     expect((await readItem(run.manualImei))?.status).toBe("IN");
   });

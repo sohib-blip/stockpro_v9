@@ -144,6 +144,23 @@ describe("theme and language preferences", () => {
     );
   });
 
+  it("keeps the StockPro name out of the translation", () => {
+    // "Stock" is translated on its own ("Voorraad"), which turned the logo
+    // into "VoorraadPro" in Dutch.
+    const logo = readFileSync(
+      join(process.cwd(), "components", "BrandLogo.tsx"),
+      "utf8"
+    );
+    const provider = readFileSync(
+      join(process.cwd(), "components", "PreferencesProvider.tsx"),
+      "utf8"
+    );
+    expect(logo).toContain('className="stockpro-brand-name" translate="no"');
+    expect(provider).toContain(`closest('[translate="no"]')`);
+    expect(translateUiText("nl", "Stock")).toBe("Voorraad");
+    expect(translateUiText("fr", "Device inventory")).toBe("Stock d’appareils");
+  });
+
   it("persists device-local theme and locale choices", () => {
     const provider = readFileSync(
       join(process.cwd(), "components", "PreferencesProvider.tsx"),

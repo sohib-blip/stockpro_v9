@@ -21,6 +21,20 @@ function workbookBytes(rows: unknown[][]) {
   );
 }
 
+// Same workbook, with the used range starting lower in the sheet (title rows
+// removed by the supplier's tool), so row numbers must follow the sheet.
+function workbookBytesFrom(origin: string, rows: unknown[][]) {
+  const sheet = XLSX.utils.sheet_add_aoa({}, rows, { origin });
+  const range = XLSX.utils.decode_range(sheet["!ref"] || "A1");
+  range.s = XLSX.utils.decode_cell(origin);
+  sheet["!ref"] = XLSX.utils.encode_range(range);
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, sheet, "Inbound");
+  return new Uint8Array(
+    XLSX.write(workbook, { type: "buffer", bookType: "xlsx" })
+  );
+}
+
 const devices = toDeviceMatchList([
   {
     canonical_name: "FMC130",
@@ -402,5 +416,220 @@ describe("inbound spreadsheet parser integration", () => {
       ok: false,
       error: "Unknown vendor",
     });
+  });
+});
+
+describe("inbound spreadsheet rejected rows", () => {
+  it("lists Teltonika rows it cannot import and skips the blank tail of a shorter block", () => {
+    const bytes = workbookBytes([
+      ["FMC130", "", "", "", "", "FMC003"],
+      ["Box No.", "Box No.", "S/N", "IMEI", "", "Box No.", "Box No.", "S/N", "IMEI"],
+      ["FMC130-025-001", "025-1", "1", "123456789012345", "", "FMC003-050-001", "050-1", "1", "860848082320202"],
+      ["FMC130-025-001", "025-1", "2", "12345678901234", "", "FMC003-050-001", "050-1", "2", "860848082078644"],
+      ["FMC130-025-001", "025-1", "3", "N/A", "", "FMC003-050-001", "050-1", "3", "860848082073215"],
+      ["FMC130-025-001", "025-1", "4", "", "", "FMC003-050-001", "050-1", "4", "860848082073223"],
+      ["", "", "", "", "", "FMC003-050-001", "050-1", "5", "860848082073231"],
+      ["", "", "", "", "", "FMC003-050-001", "050-1", "6", "860848082320202"],
+    ]);
+
+    const result = parseTeltonikaExcel(bytes, devices);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.rejected_rows).toEqual([
+      { row: 4, value: "12345678901234", reason: "invalid_imei" },
+      { row: 5, value: "N/A", reason: "invalid_imei" },
+      { row: 6, value: "", reason: "missing_imei" },
+      { row: 8, value: "860848082320202", reason: "duplicate_imei", first_row: 3 },
+    ]);
+    expect(result.labels.map(({ device, box_no, imeis }) => ({ device, box_no, imeis }))).toEqual([
+      {
+        device: "FMC003",
+        box_no: "050-001",
+        imeis: [
+          "860848082320202",
+          "860848082078644",
+          "860848082073215",
+          "860848082073223",
+          "860848082073231",
+        ],
+      },
+      { device: "FMC130", box_no: "025-001", imeis: ["123456789012345"] },
+    ]);
+  });
+
+  it("does not report Teltonika rows that only name the next device or box", () => {
+    const result = parseTeltonikaExcel(
+      workbookBytes([
+        ["FMC130"],
+        ["Box No.", "Box No.", "S/N", "IMEI"],
+        ["FMC130-025-001", "025-1", "1", "123456789012345"],
+        ["FMC003-050-001", "050-1", "", ""],
+        ["FMC003-050-001", "050-1", "2", "860848082320202"],
+        ["FMC003-050-001", "050-1", "3", ""],
+      ]),
+      devices
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.rejected_rows).toEqual([{ row: 6, value: "", reason: "missing_imei" }]);
+    expect(result.labels.map(({ device, box_no, imeis }) => ({ device, box_no, imeis }))).toEqual([
+      { device: "FMC003", box_no: "050-001", imeis: ["860848082320202"] },
+      { device: "FMC130", box_no: "025-001", imeis: ["123456789012345"] },
+    ]);
+  });
+
+  it("rejects Teltonika IMEIs that have no device name above them", () => {
+    const result = parseTeltonikaExcel(
+      workbookBytes([
+        ["Box No.", "IMEI"],
+        ["025-001", "123456789012345"],
+      ]),
+      devices
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.labels).toEqual([]);
+    expect(result.rejected_rows).toEqual([
+      { row: 2, value: "123456789012345", reason: "missing_device" },
+    ]);
+  });
+
+  it("lists Quicklink rows that are too short, not numeric, empty or without a carton", () => {
+    const result = parseQuicklinkExcel(
+      workbookBytes([
+        ["SN", "IMEI", "Carton"],
+        ["SN1", "223456789012345", "CNHYCV200XEU202500001"],
+        [],
+        ["SN2", "2234567890123", "CNHYCV200XEU202500001"],
+        ["SN3", "not an imei", "CNHYCV200XEU202500001"],
+        ["SN4", "", "CNHYCV200XEU202500001"],
+        ["SN5", "223456789012346", ""],
+        ["SN6", "223456789012345", "CNHYCV200XEU202500001"],
+      ]),
+      devices
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.rejected_rows).toEqual([
+      { row: 4, value: "2234567890123", reason: "invalid_imei" },
+      { row: 5, value: "not an imei", reason: "invalid_imei" },
+      { row: 6, value: "", reason: "missing_imei" },
+      { row: 7, value: "223456789012346", reason: "missing_box" },
+      { row: 8, value: "223456789012345", reason: "duplicate_imei", first_row: 2 },
+    ]);
+    expect(result.labels.map(({ box_no, imeis }) => ({ box_no, imeis }))).toEqual([
+      { box_no: "00001", imeis: ["223456789012345"] },
+    ]);
+  });
+
+  it("numbers rejected rows as the spreadsheet does when the sheet starts lower", () => {
+    const result = parseQuicklinkExcel(
+      workbookBytesFrom("A3", [
+        ["IMEI", "Carton"],
+        ["223456789012345", "CNHYCV200XEU202500001"],
+        ["12345", "CNHYCV200XEU202500001"],
+      ]),
+      devices
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.rejected_rows).toEqual([
+      { row: 5, value: "12345", reason: "invalid_imei" },
+    ]);
+  });
+
+  it("lists Digital Matter rejected rows instead of a generic error when none is valid", () => {
+    const mixed = parseDigitalMatterExcel(
+      workbookBytes([
+        ["Serial Number", "IMEI", "Box Number"],
+        ["1", "323456789012345", "26286"],
+        ["", "", ""],
+        ["2", "32345678901234567", "26286"],
+        ["3", "", "26286"],
+        ["4", "323456789012346", ""],
+      ]),
+      devices
+    );
+    expect(mixed.ok).toBe(true);
+    if (!mixed.ok) return;
+    expect(mixed.rejected_rows).toEqual([
+      { row: 4, value: "32345678901234567", reason: "invalid_imei" },
+      { row: 5, value: "", reason: "missing_imei" },
+      { row: 6, value: "323456789012346", reason: "missing_box" },
+    ]);
+    expect(mixed.labels.map(({ box_no, imeis }) => ({ box_no, imeis }))).toEqual([
+      { box_no: "26286", imeis: ["323456789012345"] },
+    ]);
+
+    const allRejected = parseDigitalMatterExcel(
+      workbookBytes([
+        ["IMEI", "Box Number"],
+        ["abc", "26286"],
+      ]),
+      devices
+    );
+    expect(allRejected).toMatchObject({
+      ok: true,
+      labels: [],
+      rejected_rows: [{ row: 2, value: "abc", reason: "invalid_imei" }],
+    });
+
+    const empty = parseDigitalMatterExcel(
+      workbookBytes([["IMEI", "Box Number"], []]),
+      devices
+    );
+    expect(empty).toMatchObject({ ok: false, error: "DigitalMatter: no valid IMEIs found" });
+  });
+
+  it("lists Truster rejected rows and reports repeated serial numbers", () => {
+    const result = parseTrustedExcel(
+      workbookBytes([
+        ["Serialnumber", "Model", "Groupe"],
+        ["423456789012345", "T7LTE", "POD-001"],
+        ["42345678901234", "T7LTE", "POD-001"],
+        ["", "T7LTE", "POD-001"],
+        [],
+        ["423456789012345", "T7LTE", "POD-001"],
+      ]),
+      devices
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.rejected_rows).toEqual([
+      { row: 3, value: "42345678901234", reason: "invalid_imei" },
+      { row: 4, value: "", reason: "missing_imei" },
+      { row: 6, value: "423456789012345", reason: "duplicate_imei", first_row: 2 },
+    ]);
+    expect(result.labels).toEqual([
+      expect.objectContaining({ box_no: "POD-001", imeis: ["423456789012345"] }),
+    ]);
+  });
+
+  it("reports nothing for clean supplier files", () => {
+    const clean = [
+      parseQuicklinkExcel(
+        workbookBytes([
+          ["SN", "IMEI", "ICCID", "Workorder", "Carton"],
+          ["XEC1", "223456789012345", "8932", "WO1", "CNHYCV200XEU202500001"],
+        ]),
+        devices
+      ),
+      parseDigitalMatterExcel(
+        workbookBytes([
+          ["Serial Number", "IMEI", "ICCID", "Box Number"],
+          ["1783639", "323456789012345", "8932", "26286"],
+        ]),
+        devices
+      ),
+    ];
+    for (const result of clean) {
+      expect(result).toMatchObject({ ok: true, rejected_rows: [] });
+    }
   });
 });

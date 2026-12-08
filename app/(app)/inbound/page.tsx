@@ -4,7 +4,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useAccess } from "@/components/AccessProvider";
 import { parseVendorExcel } from "@/lib/inbound/parsers";
-import { toDeviceMatchList, type ParseOk, type ParsedLabel } from "@/lib/inbound/vendorParser";
+import {
+  isBlockingRejection,
+  toDeviceMatchList,
+  type ParseOk,
+  type ParsedLabel,
+  type RejectedRow,
+} from "@/lib/inbound/vendorParser";
 import { apiFetch, downloadApiFile } from "@/lib/apiFetch";
 import ProcessFeedback, { type ProcessFeedbackKind } from "@/components/ProcessFeedback";
 import { isDeviceId, isMatrixIqBin, noDeviceIdsMessage } from "@/lib/device-serials";
@@ -62,6 +68,60 @@ type ManualPreview = {
   duplicate_list: string[];
   preview_imeis: string[];
 };
+
+const REJECTED_ROWS_SHOWN = 50;
+
+function rejectedRowReason(row: RejectedRow) {
+  switch (row.reason) {
+    case "invalid_imei": {
+      const digits = row.value.replace(/\D/g, "").length;
+      if (digits === 0) return "Invalid IMEI: no digits";
+      return `Invalid IMEI: ${digits} ${digits === 1 ? "digit" : "digits"} instead of 15`;
+    }
+    case "missing_imei":
+      return "Missing IMEI";
+    case "missing_box":
+      return "Missing box number";
+    case "missing_device":
+      return "Missing device name above the box";
+    case "duplicate_imei":
+      return `Duplicate IMEI (already on row ${row.first_row})`;
+  }
+}
+
+function rejectedRowsBlockedText(count: number) {
+  return `Import blocked: ${count} ${count === 1 ? "row" : "rows"} rejected`;
+}
+
+// Spreadsheet rows the parser could not import, with what it read and why.
+function RejectedRowsTable({ rows }: { rows: RejectedRow[] }) {
+  const shown = rows.slice(0, REJECTED_ROWS_SHOWN);
+  return (
+    <>
+      <table className="mt-2 w-full text-left text-xs">
+        <thead>
+          <tr>
+            <th className="pr-3 font-semibold">Row</th>
+            <th className="pr-3 font-semibold">Value read</th>
+            <th className="font-semibold">Reason</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((row, index) => (
+            <tr key={`${row.row}-${index}`}>
+              <td className="pr-3 align-top">{row.row}</td>
+              <td className="pr-3 align-top font-mono break-all">{row.value || "—"}</td>
+              <td className="align-top">{rejectedRowReason(row)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {rows.length > shown.length && (
+        <div className="mt-1 text-xs">{`+${rows.length - shown.length} more`}</div>
+      )}
+    </>
+  );
+}
 
 // "+10 HARDWIRED Cable for CV200" for each accessory added with the devices.
 function addedAccessoriesText(accessories?: Array<{ accessory: string; qty: number }>) {
@@ -403,6 +463,13 @@ useEffect(() => {
   async function confirmExcelInbound() {
     if (!result?.ok) return;
 
+    if (blockingRejectedRows.length > 0) {
+      setErr(
+        `${rejectedRowsBlockedText(blockingRejectedRows.length)}. Fix the supplier file, then run the preview again.`
+      );
+      return;
+    }
+
     if (result.stock_check && result.stock_check.total > 0 && result.stock_check.new === 0) {
       const total = Number(result.stock_check.total);
       setErr(
@@ -514,6 +581,9 @@ useEffect(() => {
     result?.ok && Array.isArray(result.unknown_devices) && result.unknown_devices.length > 0;
   const allExcelImeisAlreadyInStock =
     result?.ok && (result.stock_check?.total ?? 0) > 0 && result.stock_check?.new === 0;
+  const rejectedRows = result?.ok ? result.rejected_rows || [] : [];
+  const blockingRejectedRows = rejectedRows.filter(isBlockingRejection);
+  const duplicateRows = rejectedRows.filter((row) => !isBlockingRejection(row));
 
   // ========== MANUAL FLOW ==========
   function extractManualImeis(text: string): string[] {
@@ -918,7 +988,9 @@ setManualMsg("");
                   {`Preview: ${excelTotals.boxes} boxes • ${excelTotals.imeis} IMEIs`}
                 </div>
 
-                {(result?.unknown_bins_preview?.length ?? 0) > 0 || allExcelImeisAlreadyInStock ? (
+                {(result?.unknown_bins_preview?.length ?? 0) > 0 ||
+                allExcelImeisAlreadyInStock ||
+                blockingRejectedRows.length > 0 ? (
                   <span className="px-2 py-1 text-xs rounded-lg bg-rose-900/60 text-rose-200 border border-rose-800">
                     ERROR
                   </span>
@@ -939,6 +1011,26 @@ setManualMsg("");
                 <div className="rounded-xl border border-rose-900/60 bg-rose-950/40 p-3 text-xs text-rose-200">
                   <div className="font-semibold">Unknown bins detected</div>
                   <div className="mt-1">{result.unknown_bins_preview.join(", ")}</div>
+                </div>
+              )}
+
+              {blockingRejectedRows.length > 0 && (
+                <div className="rounded-xl border border-rose-900/60 bg-rose-950/40 p-3 text-sm text-rose-200">
+                  <div className="font-semibold">{rejectedRowsBlockedText(blockingRejectedRows.length)}</div>
+                  <div className="mt-1">
+                    Fix the supplier file, then run the preview again. Nothing has been imported.
+                  </div>
+                  <RejectedRowsTable rows={blockingRejectedRows} />
+                </div>
+              )}
+
+              {duplicateRows.length > 0 && (
+                <div className="rounded-xl border border-amber-500/40 bg-amber-950/30 p-3 text-sm text-amber-200">
+                  <div className="font-semibold">
+                    {`${duplicateRows.length} duplicate ${duplicateRows.length === 1 ? "IMEI" : "IMEIs"} in this file`}
+                  </div>
+                  <div className="mt-1">Each one is imported only once.</div>
+                  <RejectedRowsTable rows={duplicateRows} />
                 </div>
               )}
 
@@ -1004,7 +1096,8 @@ setManualMsg("");
               disabled={
                 busy ||
                 (result?.unknown_bins_preview?.length ?? 0) > 0 ||
-                allExcelImeisAlreadyInStock
+                allExcelImeisAlreadyInStock ||
+                blockingRejectedRows.length > 0
               }
               className="prototype-button confirm"
             >

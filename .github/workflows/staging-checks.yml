@@ -56,7 +56,7 @@ jobs:
           node scripts/lint-report.mjs "$RUNNER_TEMP/eslint-report.json"
 
       # Fails only on high or critical advisories in the packages shipped with
-      # the site; accepted moderate ones (minimatch via exceljs) do not block.
+      # the site; accepted moderate ones (glob via exceljs's archiver) do not block.
       - name: Audit production dependencies
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm audit --omit=dev --audit-level=high

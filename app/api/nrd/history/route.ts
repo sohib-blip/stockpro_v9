@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { syncNrdForReader } from "@/lib/nrd-sync";
 import { createClient } from "@supabase/supabase-js";
-import { resolveApiUserEmail } from "@/lib/api-identity";
+import { foreignEmailResponse, ownApiUserEmail } from "@/lib/api-identity";
 import { hiddenErrorMessage } from "@/lib/api-error";
 import { nrdMonthRange } from "@/lib/nrd-time";
 
@@ -21,10 +21,8 @@ export async function GET(req: Request) {
   try {
     const url = new URL(req.url);
 
-    const userEmail = resolveApiUserEmail(
-      req,
-      url.searchParams.get("user_email")
-    );
+    const userEmail = ownApiUserEmail(req, url.searchParams.get("user_email"));
+    if (!userEmail) return foreignEmailResponse();
     const periodMonth = url.searchParams.get("period_month");
 
     const range = nrdMonthRange(periodMonth);

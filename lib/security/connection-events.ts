@@ -1,5 +1,5 @@
-import { isIP } from "node:net";
 import { supabaseService } from "../auth";
+import { clientIp } from "./client-ip";
 import { describeUserAgent } from "./user-agent";
 
 export type ConnectionMetadata = {
@@ -33,15 +33,6 @@ function decodeLocationHeader(value: string | null) {
   } catch {
     return cleanHeader(value, 120);
   }
-}
-
-function clientIp(req: Request) {
-  const raw =
-    req.headers.get("x-vercel-forwarded-for") ||
-    req.headers.get("x-forwarded-for") ||
-    req.headers.get("x-real-ip");
-  const candidate = raw?.split(",")[0]?.trim() || "";
-  return isIP(candidate) ? candidate : null;
 }
 
 export function connectionMetadata(req: Request): ConnectionMetadata {

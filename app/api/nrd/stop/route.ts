@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { hiddenErrorMessage } from "@/lib/api-error";
 import { createClient } from "@supabase/supabase-js";
-import { resolveApiUserEmail } from "@/lib/api-identity";
+import { foreignEmailResponse, ownApiUserEmail } from "@/lib/api-identity";
 import { trySyncNrdForUser } from "@/lib/nrd-sync";
 
 export const runtime = "nodejs";
@@ -27,7 +27,8 @@ export async function POST(req: Request) {
     const body = await req.json();
 
     const { user_email: requestedEmail, ended_at } = body;
-    const userEmail = resolveApiUserEmail(req, requestedEmail);
+    const userEmail = ownApiUserEmail(req, requestedEmail);
+    if (!userEmail) return foreignEmailResponse();
 
     // A task already stopped at 17:00 or at its scheduled end is no longer active.
     await trySyncNrdForUser(supabase, userEmail);

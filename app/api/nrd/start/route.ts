@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { getApiIdentity, resolveApiUserEmail } from "@/lib/api-identity";
+import {
+  foreignEmailResponse,
+  getApiIdentity,
+  ownApiUserEmail,
+} from "@/lib/api-identity";
 import { trySyncNrdForUser } from "@/lib/nrd-sync";
 import { brusselsMonth, isAfterNrdDayEnd } from "@/lib/nrd-time";
 import { hiddenErrorMessage } from "@/lib/api-error";
@@ -23,7 +27,8 @@ export async function POST(req: Request) {
     const supabase = sb();
     const { user_email: requestedEmail, task } = await req.json();
     const identity = getApiIdentity(req);
-    const userEmail = resolveApiUserEmail(req, requestedEmail);
+    const userEmail = ownApiUserEmail(req, requestedEmail);
+    if (!userEmail) return foreignEmailResponse();
 
     if (!task) {
       return NextResponse.json(

@@ -11,10 +11,12 @@ import {
 } from "@/lib/security/request-budget";
 import {
   acquireWorkloadLease,
+  loginQuotaPrincipal,
   releaseWorkloadLease,
   workloadRejectionResponse,
 } from "@/lib/security/workload-budget";
 import { sessionIdFromAccessToken } from "@/lib/security/app-session";
+import { clientQuotaKey } from "@/lib/security/client-ip";
 
 export const dynamic = "force-dynamic";
 
@@ -65,9 +67,12 @@ export async function POST(req: Request) {
 
   const email = parsed.data.email.toLowerCase();
   const metadata = connectionMetadata(req);
+  // Sign-in attempts count per email + address and, more widely, per address:
+  // wrong passwords typed elsewhere cannot lock someone out of their account.
+  const source = clientQuotaKey(req);
   const admission = await acquireWorkloadLease(req, "login", {
-    principal: email,
-    source: metadata.ip_address,
+    principal: loginQuotaPrincipal(email, source),
+    source,
   });
   if (!admission.ok) return workloadRejectionResponse(admission);
 

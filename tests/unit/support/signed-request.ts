@@ -15,6 +15,8 @@ export function signedRequest(
     access?: AccessProfile;
     headers?: Record<string, string>;
     issuedAt?: number;
+    userId?: string;
+    email?: string;
   } = {}
 ) {
   const method = init.method ?? "GET";
@@ -28,7 +30,11 @@ export function signedRequest(
   const url = new URL(path, "https://stockpro.test");
   setSignedIdentityHeaders(
     headers,
-    { userId: TEST_USER_ID, email: "operator@stockpro.test", access },
+    {
+      userId: init.userId ?? TEST_USER_ID,
+      email: init.email ?? "operator@stockpro.test",
+      access,
+    },
     { method, pathname: url.pathname },
     init.issuedAt
   );

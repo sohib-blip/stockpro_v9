@@ -1,50 +1,33 @@
-import { NextResponse } from "next/server";
-import { getApiIdentity } from "@/lib/api-identity";
-import { supabaseService } from "@/lib/auth";
+import { apiFailure, apiRoute } from "@/lib/api/route";
 import { packagingToggleSchema } from "@/lib/packaging-validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST(req: Request) {
-  try {
-    const parsed = packagingToggleSchema.safeParse(
-      await req.json().catch(() => null)
-    );
-    if (!parsed.success) {
-      return NextResponse.json(
-        { ok: false, error: "Invalid packaging visibility request" },
-        { status: 400 }
-      );
-    }
-
-    const identity = getApiIdentity(req);
-    const { data, error } = await supabaseService()
+// Inventory Setup > Packaging Inventory: show or hide a packaging format.
+export const POST = apiRoute(
+  {
+    access: ["can_bins"],
+    body: packagingToggleSchema,
+    invalid: "Invalid packaging visibility request",
+    failure: "Packaging visibility could not be updated",
+  },
+  async ({ body, identity, db }) => {
+    const { data, error } = await db
       .from("packaging_types")
       .update({
-        active: parsed.data.active,
+        active: body.active,
         updated_at: new Date().toISOString(),
         updated_by_id: identity.userId,
         updated_by_email: identity.email,
       })
-      .eq("id", parsed.data.id)
+      .eq("id", body.id)
       .select("id,name,active")
       .maybeSingle();
 
     if (error) throw error;
-    if (!data) {
-      return NextResponse.json(
-        { ok: false, error: "Packaging format not found" },
-        { status: 404 }
-      );
-    }
+    if (!data) return apiFailure(404, "Packaging format not found");
 
-    return NextResponse.json({ ok: true, row: data });
-  } catch (error) {
-    console.error("PACKAGING TOGGLE ERROR", error);
-    return NextResponse.json(
-      { ok: false, error: "Packaging visibility could not be updated" },
-      { status: 500 }
-    );
+    return { ok: true, row: data };
   }
-}
+);

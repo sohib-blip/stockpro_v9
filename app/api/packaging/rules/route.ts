@@ -1,7 +1,5 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getApiIdentity } from "@/lib/api-identity";
-import { supabaseService } from "@/lib/auth";
+import { apiFailure, apiRoute } from "@/lib/api/route";
 import { isPackagingContainer } from "@/lib/packaging";
 
 export const runtime = "nodejs";
@@ -21,19 +19,16 @@ const ruleSchema = z.object({
 
 const deleteSchema = z.object({ id: z.string().uuid() });
 
-function failure(message: string, status: number) {
-  return NextResponse.json({ ok: false, error: message }, { status });
-}
-
-export async function GET() {
-  try {
-    const service = supabaseService();
+// Inventory Setup > Packaging Inventory: automatic packaging rules.
+export const GET = apiRoute(
+  { access: ["can_bins"], failure: "Packaging rules could not be loaded" },
+  async ({ db }) => {
     const [rules, packaging, devices] = await Promise.all([
-      service
+      db
         .from("packaging_rules")
         .select("id,trigger_packaging_type_id,trigger_device_id,packaging_type_id,quantity,max_trigger_count"),
-      service.from("packaging_types").select("id,name,category"),
-      service.from("bins").select("id,name").order("name"),
+      db.from("packaging_types").select("id,name,category"),
+      db.from("bins").select("id,name").order("name"),
     ]);
     const error = rules.error || packaging.error || devices.error;
     if (error) throw error;
@@ -63,54 +58,53 @@ export async function GET() {
           left.packaging_name.localeCompare(right.packaging_name)
       );
 
-    return NextResponse.json({ ok: true, rules: rows, devices: devices.data || [] });
-  } catch (error) {
-    console.error("PACKAGING RULES LIST ERROR", error);
-    return failure("Packaging rules could not be loaded", 500);
+    return { ok: true, rules: rows, devices: devices.data || [] };
   }
-}
+);
 
 // Saves one rule; saving the same trigger and packaging again changes its quantity.
-export async function POST(req: Request) {
-  try {
-    const parsed = ruleSchema.safeParse(await req.json().catch(() => null));
-    if (!parsed.success) return failure("Invalid packaging rule", 400);
-
-    const { trigger, packaging_type_id: packagingTypeId, quantity } = parsed.data;
-    const maxTriggerCount = parsed.data.max_trigger_count ?? null;
-    const service = supabaseService();
+export const POST = apiRoute(
+  {
+    access: ["can_bins"],
+    body: ruleSchema,
+    invalid: "Invalid packaging rule",
+    failure: "Packaging rule could not be saved",
+  },
+  async ({ body, identity, db }) => {
+    const { trigger, packaging_type_id: packagingTypeId, quantity } = body;
+    const maxTriggerCount = body.max_trigger_count ?? null;
     const ids = trigger.kind === "packaging" ? [packagingTypeId, trigger.id] : [packagingTypeId];
-    const { data: formats, error: formatsError } = await service
+    const { data: formats, error: formatsError } = await db
       .from("packaging_types")
       .select("id,name,category")
       .in("id", ids);
     if (formatsError) throw formatsError;
 
     if (!formats?.some((row) => row.id === packagingTypeId)) {
-      return failure("The packaging to remove does not exist", 404);
+      return apiFailure(404, "The packaging to remove does not exist");
     }
     if (trigger.kind === "packaging") {
       const triggerFormat = formats.find((row) => row.id === trigger.id);
-      if (!triggerFormat) return failure("The packaging format does not exist", 404);
+      if (!triggerFormat) return apiFailure(404, "The packaging format does not exist");
       if (!isPackagingContainer(triggerFormat.category)) {
-        return failure("Choose a box or an envelope: a sleeve is never used on its own", 400);
+        return apiFailure(400, "Choose a box or an envelope: a sleeve is never used on its own");
       }
       if (trigger.id === packagingTypeId) {
-        return failure("A packaging format cannot add itself", 400);
+        return apiFailure(400, "A packaging format cannot add itself");
       }
     } else {
-      const { data: device, error: deviceError } = await service
+      const { data: device, error: deviceError } = await db
         .from("bins")
         .select("id")
         .eq("id", trigger.id)
         .maybeSingle();
       if (deviceError) throw deviceError;
-      if (!device) return failure("The device bin does not exist", 404);
+      if (!device) return apiFailure(404, "The device bin does not exist");
     }
 
     const triggerColumn =
       trigger.kind === "packaging" ? "trigger_packaging_type_id" : "trigger_device_id";
-    const { data: existing, error: existingError } = await service
+    const { data: existing, error: existingError } = await db
       .from("packaging_rules")
       .select("id")
       .eq(triggerColumn, trigger.id)
@@ -118,9 +112,9 @@ export async function POST(req: Request) {
       .maybeSingle();
     if (existingError) throw existingError;
 
-    const updatedBy = getApiIdentity(req).email;
+    const updatedBy = identity.email;
     const { error } = existing
-      ? await service
+      ? await db
           .from("packaging_rules")
           .update({
             quantity,
@@ -129,7 +123,7 @@ export async function POST(req: Request) {
             updated_by_email: updatedBy,
           })
           .eq("id", existing.id)
-      : await service.from("packaging_rules").insert({
+      : await db.from("packaging_rules").insert({
           [triggerColumn]: trigger.id,
           packaging_type_id: packagingTypeId,
           quantity,
@@ -137,31 +131,25 @@ export async function POST(req: Request) {
           updated_by_email: updatedBy,
         });
     if (error) {
-      if (error.code === "23505") return failure("This rule already exists", 409);
+      if (error.code === "23505") return apiFailure(409, "This rule already exists");
       throw error;
     }
 
-    return NextResponse.json({ ok: true, updated: Boolean(existing) });
-  } catch (error) {
-    console.error("PACKAGING RULE SAVE ERROR", error);
-    return failure("Packaging rule could not be saved", 500);
+    return { ok: true, updated: Boolean(existing) };
   }
-}
+);
 
-export async function DELETE(req: Request) {
-  try {
-    const parsed = deleteSchema.safeParse(await req.json().catch(() => null));
-    if (!parsed.success) return failure("Invalid packaging rule", 400);
-
-    const { error } = await supabaseService()
-      .from("packaging_rules")
-      .delete()
-      .eq("id", parsed.data.id);
+export const DELETE = apiRoute(
+  {
+    access: ["can_bins"],
+    body: deleteSchema,
+    invalid: "Invalid packaging rule",
+    failure: "Packaging rule could not be deleted",
+  },
+  async ({ body, db }) => {
+    const { error } = await db.from("packaging_rules").delete().eq("id", body.id);
     if (error) throw error;
 
-    return NextResponse.json({ ok: true });
-  } catch (error) {
-    console.error("PACKAGING RULE DELETE ERROR", error);
-    return failure("Packaging rule could not be deleted", 500);
+    return { ok: true };
   }
-}
+);

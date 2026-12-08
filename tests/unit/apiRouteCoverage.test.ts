@@ -9,11 +9,6 @@ vi.mock("@/lib/auth", () => ({ supabaseService: vi.fn() }));
 // Routes that do not go through apiRoute yet (lib/api/route.ts). Each
 // migration PR removes its routes from this list; it may only shrink.
 const NOT_YET_MIGRATED = [
-  "accessories/export",
-  "accessories/list",
-  "accessories/outbound/excel",
-  "accessories/outbound/history",
-  "accessories/outbound/manual",
   "admin/connections",
   "admin/security-updates",
   "admin/users",
@@ -51,10 +46,6 @@ const NOT_YET_MIGRATED = [
   "nrd/start",
   "nrd/stats",
   "nrd/stop",
-  "outbound/eod-confirm",
-  "outbound/eod-preview",
-  "outbound/export",
-  "outbound/history",
   "returns/confirm",
   "returns/devices",
   "returns/export",

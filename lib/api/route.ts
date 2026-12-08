@@ -35,6 +35,9 @@ type ApiRouteOptions<Body, Query> = {
   // receives the schema issues (none when the body is not JSON). By default
   // the message names the first invalid field and why.
   invalid?: string | ((issues: readonly z.core.$ZodIssue[]) => string);
+  // Error classes the handler throws for bad input (an unreadable workbook,
+  // a missing file): answered 400 with their own message.
+  inputErrors?: ReadonlyArray<abstract new (...args: never[]) => Error>;
   // Optional rate and concurrency budget (lib/security/workload-budget.ts).
   workload?: WorkloadName;
   // Neutral message sent to the browser for an unexpected failure; the error
@@ -161,8 +164,12 @@ export function apiRoute<Body = undefined, Query = undefined>(
       });
       return result instanceof Response ? result : NextResponse.json(result);
     } catch (error) {
+      // Size-limit messages are written by us and name the limit hit.
       if (error instanceof PayloadTooLargeError) {
-        return apiFailure(413, "Request payload is too large");
+        return apiFailure(413, error.message || "Request payload is too large");
+      }
+      if (options.inputErrors?.some((type) => error instanceof type)) {
+        return apiFailure(400, (error as Error).message);
       }
       console.error(`API ${req.method} ${pathname} failed:`, error);
       return apiFailure(500, options.failure);

@@ -50,8 +50,9 @@ function discoverProtectedApiOperations() {
       const routeDirectory = relative(apiRoot, directory).split("\\").join("/");
       const pathname = `/api/${routeDirectory}`;
       const source = readFileSync(path, "utf8");
+      // Plain handlers and handlers built with apiRoute (lib/api/route.ts).
       const methods = source.matchAll(
-        /export async function (GET|POST|PUT|PATCH|DELETE)\b/g
+        /export (?:async function|const) (GET|POST|PUT|PATCH|DELETE)\b/g
       );
       for (const match of methods) {
         const method = match[1] as ApiOperation["method"];
@@ -292,7 +293,7 @@ test.describe.serial("StockPro staging end-to-end", () => {
     request,
   }) => {
     const operations = discoverProtectedApiOperations();
-    expect(operations.length).toBeGreaterThan(60);
+    expect(operations.length).toBeGreaterThan(95);
 
     for (const operation of operations) {
       const response = await request.fetch(operation.pathname, {

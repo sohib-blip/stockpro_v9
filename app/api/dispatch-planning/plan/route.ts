@@ -1,6 +1,4 @@
-import { NextResponse } from "next/server";
-import { getApiIdentity } from "@/lib/api-identity";
-import { supabaseService } from "@/lib/auth";
+import { apiRoute } from "@/lib/api/route";
 import { isDispatchPlanLocking } from "@/lib/dispatch-assignments";
 import {
   dispatchToday,
@@ -15,17 +13,21 @@ export const revalidate = 0;
 
 // Today's plan for every account: who is planning, the full assignment and
 // the people orders can be given to.
-export async function GET(req: Request) {
-  try {
-    const identity = getApiIdentity(req);
-    const service = supabaseService();
+// Today's plan for every account: who is planning, the full assignment and
+// the people orders can be given to.
+export const GET = apiRoute(
+  {
+    access: ["can_outbound"],
+    failure: "Today's dispatch planning could not be loaded.",
+  },
+  async ({ identity, db }) => {
     const today = dispatchToday();
-    const { installed, plan } = await loadTodayDispatchPlan(service, today);
+    const { installed, plan } = await loadTodayDispatchPlan(db, today);
     if (!installed) {
-      return NextResponse.json({ ok: true, installed: false, today, plan: null });
+      return Response.json({ ok: true, installed: false, today, plan: null });
     }
     if (!plan) {
-      return NextResponse.json({
+      return Response.json({
         ok: true,
         installed: true,
         today,
@@ -37,15 +39,15 @@ export async function GET(req: Request) {
     }
 
     const [assignments, users] = await Promise.all([
-      loadDispatchPlanAssignments(service, plan.id),
-      listDispatchAssignableUsers(service),
+      loadDispatchPlanAssignments(db, plan.id),
+      listDispatchAssignableUsers(db),
     ]);
     const labelCounts = new Map<string, number>();
     for (const label of plan.labels || []) {
       labelCounts.set(label.orderId, (labelCounts.get(label.orderId) || 0) + 1);
     }
 
-    return NextResponse.json({
+    return Response.json({
       ok: true,
       installed: true,
       today,
@@ -69,11 +71,5 @@ export async function GET(req: Request) {
       assignments,
       users,
     });
-  } catch (error) {
-    console.error("DISPATCH PLAN ERROR", error);
-    return NextResponse.json(
-      { ok: false, error: "Today's dispatch planning could not be loaded." },
-      { status: 500 }
-    );
   }
-}
+);

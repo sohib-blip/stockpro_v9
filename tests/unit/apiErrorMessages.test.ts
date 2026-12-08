@@ -19,8 +19,6 @@ function apiFiles(dir: string): string[] {
 // `inputErrors` instead (lib/api/route.ts answers their message).
 const ALLOWED_MESSAGE_READS: Record<string, number> = {
   "app/api/dispatch-planning/confirm/route.ts": 1,
-  "app/api/dispatch-planning/preview/route.ts": 1,
-  "app/api/dispatch-planning/vehicle-labels/route.ts": 1,
   "app/api/inbound/confirm/route.ts": 1,
 };
 

@@ -133,7 +133,7 @@ describe("dispatch planner lock", () => {
 
   it("serves every order's Word labels from the saved planning", () => {
     const labels = read("app/api/dispatch-planning/plan/labels/route.ts");
-    expect(labels).toContain('params.get("scope") === "all"');
+    expect(labels).toContain('query.scope === "all"');
     expect(labels).toMatch(/allOrders\s*\?\s*plan\.labels/);
     const page = read("app/(app)/dispatch-planning/page.tsx");
     expect(page).not.toContain("/api/dispatch-planning/vehicle-labels");

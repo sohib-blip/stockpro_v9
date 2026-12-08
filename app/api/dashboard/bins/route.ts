@@ -1,44 +1,34 @@
-import { NextResponse } from "next/server";
-import { hiddenErrorMessage } from "@/lib/api-error";
-import { createClient } from "@supabase/supabase-js";
+import { apiRoute } from "@/lib/api/route";
 import { mergeDashboardBinRows } from "@/lib/dashboard-bin-rows";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-const supabase = createClient(
- process.env.NEXT_PUBLIC_SUPABASE_URL!,
- process.env.SUPABASE_SERVICE_ROLE_KEY!
+// Device stock per bin, for the Dashboard and the modules that pick a device.
+export const GET = apiRoute(
+  {
+    access: [
+      "can_dashboard",
+      "can_inbound",
+      "can_transfer",
+      "can_labels",
+      "can_bins",
+      "can_supply",
+    ],
+    failure: "Device stock could not be loaded",
+  },
+  async ({ db }) => {
+    const [
+      { data: activeBins, error: binsError },
+      { data: stockRows, error: stockError },
+    ] = await Promise.all([
+      db.from("bins").select("id,name,min_stock").eq("active", true).order("name"),
+      db.from("dashboard_bins_view").select("*"),
+    ]);
+    const error = binsError || stockError;
+    if (error) throw error;
+
+    return { ok: true, rows: mergeDashboardBinRows(activeBins ?? [], stockRows ?? []) };
+  }
 );
-
-export async function GET() {
- const [
-  { data: activeBins, error: binsError },
-  { data: stockRows, error: stockError },
- ] = await Promise.all([
-  supabase
-   .from("bins")
-   .select("id,name,min_stock")
-   .eq("active", true)
-   .order("name"),
-  supabase.from("dashboard_bins_view").select("*"),
- ]);
-
- const error = binsError || stockError;
- if (error) {
-  return NextResponse.json({
-    ok: false,
-    error: hiddenErrorMessage(
-      "API /api/dashboard/bins failed:",
-      error,
-      "Device stock could not be loaded"
-    ),
-  }, { status:500 });
- }
-
- return NextResponse.json({
-  ok:true,
-  rows:mergeDashboardBinRows(activeBins ?? [], stockRows ?? [])
- });
-}

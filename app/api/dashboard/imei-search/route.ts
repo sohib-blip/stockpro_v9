@@ -1,16 +1,6 @@
+import { z } from "zod";
 import { isDeviceId } from "@/lib/device-serials";
-import { NextResponse } from "next/server";
-import { getApiIdentity } from "@/lib/api-identity";
-import { supabaseService } from "@/lib/auth";
-import {
-  PayloadTooLargeError,
-  readJsonBodyWithinLimit,
-} from "@/lib/security/request-budget";
-import {
-  acquireWorkloadLease,
-  releaseWorkloadLease,
-  workloadRejectionResponse,
-} from "@/lib/security/workload-budget";
+import { apiRoute } from "@/lib/api/route";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,48 +40,38 @@ type SearchItemRow = {
   } | null;
 };
 
-export async function POST(req: Request) {
-  let body: unknown;
-  try {
-    body = await readJsonBodyWithinLimit(req, MAX_SEARCH_BYTES);
-  } catch (error) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error:
-          error instanceof PayloadTooLargeError
-            ? "IMEI search request is too large"
-            : "Invalid IMEI search request",
-      },
-      { status: error instanceof PayloadTooLargeError ? 413 : 400 }
-    );
-  }
-
+// The requested IMEIs, checked before the search counts against the quota.
+const searchSchema = z.unknown().transform((body, ctx) => {
   const imeis = extractImeis(body);
   if (imeis.length === 0) {
-    return NextResponse.json(
-      { ok: false, error: "Enter at least one valid 15-digit IMEI or 12-digit MatrixIQ serial number" },
-      { status: 400 }
-    );
+    ctx.addIssue({
+      code: "custom",
+      message: "Enter at least one valid 15-digit IMEI or 12-digit MatrixIQ serial number",
+    });
+    return z.NEVER;
   }
   if (imeis.length > MAX_SEARCH_IMEIS) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: `Search supports at most ${MAX_SEARCH_IMEIS} unique IMEIs`,
-      },
-      { status: 400 }
-    );
+    ctx.addIssue({
+      code: "custom",
+      message: `Search supports at most ${MAX_SEARCH_IMEIS} unique IMEIs`,
+    });
+    return z.NEVER;
   }
+  return imeis;
+});
 
-  const identity = getApiIdentity(req);
-  const admission = await acquireWorkloadLease(req, "imeiSearch", {
-    principal: identity.userId,
-  });
-  if (!admission.ok) return workloadRejectionResponse(admission);
-
-  try {
-    const { data, error } = await supabaseService()
+// Dashboard > IMEI search: where exactly these IMEIs are.
+export const POST = apiRoute(
+  {
+    access: ["can_dashboard"],
+    body: searchSchema,
+    maxBytes: MAX_SEARCH_BYTES,
+    invalid: (issues) => issues[0]?.message ?? "Invalid IMEI search request",
+    workload: "imeiSearch",
+    failure: "IMEI search failed",
+  },
+  async ({ body: imeis, db }) => {
+    const { data, error } = await db
       .from("items")
       .select(`
         item_id,
@@ -130,7 +110,7 @@ export async function POST(req: Request) {
       };
     });
 
-    return NextResponse.json(
+    return Response.json(
       {
         ok: true,
         total: rows.length,
@@ -140,13 +120,5 @@ export async function POST(req: Request) {
       },
       { headers: { "Cache-Control": "no-store" } }
     );
-  } catch (error) {
-    console.error("IMEI SEARCH ERROR", error);
-    return NextResponse.json(
-      { ok: false, error: "IMEI search failed" },
-      { status: 500 }
-    );
-  } finally {
-    await releaseWorkloadLease(admission.leaseId);
   }
-}
+);

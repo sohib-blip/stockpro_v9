@@ -51,6 +51,13 @@ describe("workload protection boundaries", () => {
     "admits %s before its expensive transition",
     (routePath, expensiveTransition) => {
       const source = read(routePath);
+      if (source.includes("apiRoute(")) {
+        // The envelope takes the lease before it runs the handler and always
+        // releases it (tests/unit/apiRoute.test.ts); the route only names it.
+        expect(source).toMatch(/workload: "\w+"/);
+        expect(source.indexOf("workload:")).toBeLessThan(source.indexOf(expensiveTransition));
+        return;
+      }
       const admission = source.indexOf(
         "const admission = await acquireWorkloadLease"
       );
@@ -92,13 +99,13 @@ describe("workload protection boundaries", () => {
 
     const imeiSearch = read("app/api/dashboard/imei-search/route.ts");
     expect(imeiSearch).toContain("MAX_SEARCH_IMEIS");
-    expect(imeiSearch).toContain("readJsonBodyWithinLimit");
+    expect(imeiSearch).toContain("maxBytes: MAX_SEARCH_BYTES");
     expect(imeiSearch).toContain('.in("imei", imeis)');
     expect(imeiSearch).not.toContain(".ilike(");
 
     const boxSearch = read("app/api/dashboard/box-search/route.ts");
     expect(boxSearch).toContain("MAX_SEARCH_BOXES");
-    expect(boxSearch).toContain("readJsonBodyWithinLimit");
+    expect(boxSearch).toContain("maxBytes: MAX_SEARCH_BYTES");
     expect(boxSearch).toContain('.in("box_code", lookupCodes)');
     expect(boxSearch).not.toContain(".ilike(");
   });

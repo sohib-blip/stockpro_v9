@@ -1,22 +1,20 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { apiRoute } from "@/lib/api/route";
 import { loadSupplyOrdersWithItems } from "@/lib/supply-orders";
-import { hiddenErrorMessage } from "@/lib/api-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+// Supply: the orders.
+export const GET = apiRoute(
+  {
+    access: ["can_supply"],
+    failure: "Supply list failed",
+  },
+  async ({ db }) => {
+    const rows = await loadSupplyOrdersWithItems(db);
 
-export async function GET() {
-  try {
-    const rows = await loadSupplyOrdersWithItems(supabase);
-
-        return NextResponse.json(
+    return Response.json(
       {
         ok: true,
         rows,
@@ -30,13 +28,5 @@ export async function GET() {
         },
       }
     );
-  } catch (e) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: hiddenErrorMessage("API /api/supply/list failed:", e, "Supply list failed"),
-      },
-      { status: 500 }
-    );
   }
-}
+);

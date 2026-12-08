@@ -1,7 +1,5 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { getApiIdentity } from "@/lib/api-identity";
+import { apiRoute } from "@/lib/api/route";
 import {
   inventoryCommandErrorMessage,
   inventoryCommandErrorStatus,
@@ -16,44 +14,33 @@ const transferCommandSchema = z.object({
   target_floor: z.string().trim().min(1).max(50),
 });
 
-function serviceClient() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { persistSession: false } }
-  );
-}
-
-export async function POST(req: Request) {
-  try {
-    const parsed = transferCommandSchema.safeParse(
-      await req.json().catch(() => null)
-    );
-    if (!parsed.success) {
-      return NextResponse.json(
-        { ok: false, error: "Invalid transfer confirmation" },
-        { status: 400 }
-      );
-    }
-
-    const identity = getApiIdentity(req);
-    const operationId = parsed.data.operation_id || crypto.randomUUID();
-    const boxCodes = Array.from(new Set(parsed.data.box_codes));
-    const { data, error } = await serviceClient().rpc(
+// Stock Transfers: move the previewed boxes to another floor.
+export const POST = apiRoute(
+  {
+    access: ["can_transfer"],
+    body: transferCommandSchema,
+    maxBytes: 256 * 1024,
+    invalid: "Invalid transfer confirmation",
+    failure: "Transfer failed",
+  },
+  async ({ body, identity, db }) => {
+    const operationId = body.operation_id || crypto.randomUUID();
+    const boxCodes = Array.from(new Set(body.box_codes));
+    const { data, error } = await db.rpc(
       "confirm_transfer_batch",
       {
         p_operation_id: operationId,
         p_actor_id: identity.userId,
         p_actor: identity.email,
-        p_source_bin_id: parsed.data.source_bin_id,
-        p_target_floor: parsed.data.target_floor,
+        p_source_bin_id: body.source_bin_id,
+        p_target_floor: body.target_floor,
         p_box_codes: boxCodes,
       }
     );
 
     if (error) {
       console.error("TRANSFER COMMAND ERROR", error);
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           error: inventoryCommandErrorMessage(error, "Transfer failed"),
@@ -62,12 +49,6 @@ export async function POST(req: Request) {
       );
     }
 
-    return NextResponse.json(data);
-  } catch (error) {
-    console.error("TRANSFER CONFIRM ERROR", error);
-    return NextResponse.json(
-      { ok: false, error: "Transfer failed" },
-      { status: 500 }
-    );
+    return Response.json(data);
   }
-}
+);

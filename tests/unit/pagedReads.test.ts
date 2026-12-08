@@ -380,7 +380,9 @@ describe("routes past the 1,000-row cap", () => {
     };
 
     const { GET } = await import("../../app/api/transfer/history/route");
-    const json = await (await GET()).json();
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", TEST_SERVICE_ROLE_KEY);
+    const json = await (await GET(signedRequest("/api/transfer/history"))).json();
+    vi.unstubAllEnvs();
     expect(json.ok).toBe(true);
     expectAllOnce(
       json.rows.map((row: Row) => row.actor),
@@ -410,7 +412,8 @@ describe("routes past the 1,000-row cap", () => {
     };
 
     const list = await import("../../app/api/supply/list/route");
-    const json = await (await list.GET()).json();
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", TEST_SERVICE_ROLE_KEY);
+    const json = await (await list.GET(signedRequest("/api/supply/list"))).json();
     expectAllOnce(
       json.rows.map((row: Row) => row.order_number),
       supplies.map((supply) => supply.order_number)
@@ -421,7 +424,10 @@ describe("routes past the 1,000-row cap", () => {
     );
 
     const exported = await import("../../app/api/supply/export/route");
-    const rows = sheetRows(await (await exported.GET()).arrayBuffer());
+    const rows = sheetRows(
+      await (await exported.GET(signedRequest("/api/supply/export"))).arrayBuffer()
+    );
+    vi.unstubAllEnvs();
     // 2,500 lines plus one row for each of the 100 orders without lines.
     expect(rows).toHaveLength(ROWS + 100);
     expectAllOnce(

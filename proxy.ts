@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { permissionsForApi } from "@/lib/access-control";
 import { authorizeApiRequest } from "@/lib/auth";
+import { setSignedIdentityHeaders } from "@/lib/api/identity-signature";
 
 export async function proxy(req: NextRequest) {
   if (!req.nextUrl.pathname.startsWith("/api/")) {
@@ -71,9 +72,15 @@ export async function proxy(req: NextRequest) {
   }
 
   const headers = new Headers(req.headers);
-  headers.set("x-stockpro-user-id", authorization.user.id);
-  headers.set("x-stockpro-user-email", authorization.user.email ?? "");
-  headers.set("x-stockpro-user-role", authorization.access.role ?? "");
+  setSignedIdentityHeaders(
+    headers,
+    {
+      userId: authorization.user.id,
+      email: authorization.user.email ?? "",
+      access: authorization.access,
+    },
+    { method: req.method, pathname: req.nextUrl.pathname }
+  );
 
   return NextResponse.next({ request: { headers } });
 }

@@ -1,11 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { permissionsForApi } from "../../lib/access-control";
-import {
+
+// The route below gets a mocked checkSecurityUpdates; these tests need the
+// real module ("@/lib/..." and "../../lib/..." are the same module in vitest).
+const {
   checkSecurityUpdates,
   NPM_BULK_ADVISORY_URL,
   productionPackageVersions,
   summarizeAdvisories,
-} from "../../lib/security-updates";
+} = await vi.importActual<typeof import("../../lib/security-updates")>(
+  "../../lib/security-updates"
+);
 
 const { authorizeApiRequest, checkMock, audienceMock } = vi.hoisted(() => ({
   authorizeApiRequest: vi.fn(),
@@ -24,7 +29,9 @@ vi.mock("@/lib/security-alert-recipients", () => ({
   securityAlertAudience: audienceMock,
 }));
 vi.mock("@/lib/security-updates", async () => {
-  const actual = await import("../../lib/security-updates");
+  const actual = await vi.importActual<typeof import("../../lib/security-updates")>(
+    "../../lib/security-updates"
+  );
   return { ...actual, checkSecurityUpdates: checkMock };
 });
 vi.mock("@/package-lock.json", () => ({

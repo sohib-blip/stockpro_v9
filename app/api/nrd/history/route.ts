@@ -1,35 +1,30 @@
-import { NextResponse } from "next/server";
+import { apiRoute } from "@/lib/api/route";
 import { syncNrdForReader } from "@/lib/nrd-sync";
-import { createClient } from "@supabase/supabase-js";
-import { foreignEmailResponse, ownApiUserEmail } from "@/lib/api-identity";
-import { hiddenErrorMessage } from "@/lib/api-error";
+import { foreignEmailResponse, ownUserEmail } from "@/lib/api-identity";
 import { nrdMonthRange } from "@/lib/nrd-time";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
+// NRD: the signed-in user's tasks of a month.
+export const GET = apiRoute(
   {
-    auth: { persistSession: false },
-  }
-);
-
-export async function GET(req: Request) {
-  try {
+    access: ["can_nrd"],
+    failure: "History failed",
+  },
+  async ({ req, identity, db }) => {
     const url = new URL(req.url);
 
-    const userEmail = ownApiUserEmail(req, url.searchParams.get("user_email"));
+    const userEmail = ownUserEmail(identity.email, url.searchParams.get("user_email"));
     if (!userEmail) return foreignEmailResponse();
     const periodMonth = url.searchParams.get("period_month");
 
     const range = nrdMonthRange(periodMonth);
     // Forgotten tasks end at 17:00 and scheduled tasks are recorded first.
-    await syncNrdForReader(supabase, userEmail);
+    await syncNrdForReader(db, userEmail);
 
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from("nrd_time_logs")
       .select("*")
       .eq("user_email", userEmail)
@@ -41,17 +36,9 @@ export async function GET(req: Request) {
 
     if (error) throw error;
 
-    return NextResponse.json({
+    return Response.json({
       ok: true,
       rows: data || [],
     });
-  } catch (e) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: hiddenErrorMessage("API /api/nrd/history failed:", e, "History failed"),
-      },
-      { status: 500 }
-    );
   }
-}
+);

@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { getApiIdentity, ownApiUserEmail } from "../../lib/api-identity";
+import { getApiIdentity, ownApiUserEmail, ownUserEmail } from "../../lib/api-identity";
+import { signedRequest, TEST_SERVICE_ROLE_KEY } from "./support/signed-request";
 
 // The fake client has no methods: any query would throw and answer 500.
 vi.mock("@supabase/supabase-js", () => ({ createClient: () => ({}) }));
@@ -51,12 +52,15 @@ describe("authenticated API identity", () => {
     expect(ownApiUserEmail(request("operator"), "other@example.com")).toBeNull();
     expect(ownApiUserEmail(request("admin"), "other@example.com")).toBeNull();
     expect(ownApiUserEmail(request("admin"), ["other@example.com"])).toBeNull();
+    expect(ownUserEmail("admin@example.com", "other@example.com")).toBeNull();
+    expect(ownUserEmail("admin@example.com", " ADMIN@example.com")).toBe("admin@example.com");
   });
 
   it("is the only way the NRD routes pick whose data they use", () => {
     for (const route of NRD_ROUTES) {
       const source = readFileSync(join(process.cwd(), "app/api/nrd", route, "route.ts"), "utf8");
-      expect(source, route).toContain("ownApiUserEmail(");
+      // The email comes from the identity the proxy signed (lib/api/route.ts).
+      expect(source, route).toContain("ownUserEmail(identity.email, ");
       expect(source, route).toContain("if (!userEmail) return foreignEmailResponse();");
     }
     const identity = readFileSync(join(process.cwd(), "lib/api-identity.ts"), "utf8");
@@ -64,33 +68,27 @@ describe("authenticated API identity", () => {
   });
 
   it("answers 403 without touching the database when an admin asks for another account", async () => {
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", TEST_SERVICE_ROLE_KEY);
+    const admin = { role: "admin" as const, email: "admin@example.com" };
     const history = await import("../../app/api/nrd/history/route");
     const read = await history.GET(
-      request(
-        "admin",
-        "admin@example.com",
-        {},
-        "https://stockpro.test/api/nrd/history?user_email=other%40example.com"
-      )
+      signedRequest("/api/nrd/history?user_email=other%40example.com", admin)
     );
     expect(read.status).toBe(403);
 
     const start = await import("../../app/api/nrd/start/route");
     const write = await start.POST(
-      request(
-        "admin",
-        "admin@example.com",
-        {
-          method: "POST",
-          body: JSON.stringify({ user_email: "other@example.com", task: "Tests" }),
-        },
-        "https://stockpro.test/api/nrd/start"
-      )
+      signedRequest("/api/nrd/start", {
+        ...admin,
+        method: "POST",
+        body: { user_email: "other@example.com", task: "Tests" },
+      })
     );
     expect(write.status).toBe(403);
     expect(await write.json()).toEqual({
       ok: false,
       error: "You can only use your own account here.",
     });
+    vi.unstubAllEnvs();
   });
 });

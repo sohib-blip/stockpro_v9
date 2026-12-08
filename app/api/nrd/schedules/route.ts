@@ -1,21 +1,12 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { getApiIdentity } from "@/lib/api-identity";
+import { apiRoute } from "@/lib/api/route";
 import { trySyncNrdForUser } from "@/lib/nrd-sync";
 import { brusselsDate, NRD_DAY_END } from "@/lib/nrd-time";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-function sb() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { persistSession: false } }
-  );
-}
 
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
@@ -50,10 +41,15 @@ function failure(message: string, status: number) {
 }
 
 // Each user lists and manages only their own scheduled NRD tasks.
-export async function GET(req: Request) {
-  try {
-    const { email } = getApiIdentity(req);
-    const { data, error } = await sb()
+// Each user lists and manages only their own scheduled NRD tasks.
+export const GET = apiRoute(
+  {
+    access: ["can_nrd"],
+    failure: "Scheduled tasks could not be loaded",
+  },
+  async ({ identity, db }) => {
+    const { email } = identity;
+    const { data, error } = await db
       .from("nrd_schedules")
       .select(SCHEDULE_COLUMNS)
       .eq("user_email", email)
@@ -62,28 +58,26 @@ export async function GET(req: Request) {
       .order("weekday", { ascending: true })
       .order("start_time", { ascending: true });
     if (error) throw error;
-    return NextResponse.json({ ok: true, rows: data || [] });
-  } catch (error) {
-    console.error("NRD SCHEDULES LIST ERROR", error);
-    return failure("Scheduled tasks could not be loaded", 500);
+    return Response.json({ ok: true, rows: data || [] });
   }
-}
+);
 
-export async function POST(req: Request) {
-  try {
-    const parsed = scheduleSchema.safeParse(await req.json().catch(() => null));
-    if (!parsed.success) {
-      const issue = parsed.error.issues.find((item) => item.code === "custom");
-      return failure(issue?.message || "Invalid scheduled task", 400);
-    }
-    const value = parsed.data;
+export const POST = apiRoute(
+  {
+    access: ["can_nrd"],
+    body: scheduleSchema,
+    maxBytes: 8 * 1024,
+    invalid: (issues) =>
+      issues.find((item) => item.code === "custom")?.message || "Invalid scheduled task",
+    failure: "Scheduled task could not be saved",
+  },
+  async ({ body, identity, db }) => {
+    const value = body;
     if (value.repeat === "once" && value.schedule_date! < brusselsDate(new Date())) {
       return failure("The date of the scheduled task is in the past.", 400);
     }
 
-    const identity = getApiIdentity(req);
-    const supabase = sb();
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from("nrd_schedules")
       .insert({
         user_id: identity.userId,
@@ -100,25 +94,25 @@ export async function POST(req: Request) {
     if (error) throw error;
 
     // A slot that is already running today starts right away.
-    await trySyncNrdForUser(supabase, identity.email);
-    return NextResponse.json({ ok: true, row: data }, { status: 201 });
-  } catch (error) {
-    console.error("NRD SCHEDULE CREATE ERROR", error);
-    return failure("Scheduled task could not be saved", 500);
+    await trySyncNrdForUser(db, identity.email);
+    return Response.json({ ok: true, row: data }, { status: 201 });
   }
-}
+);
 
-export async function DELETE(req: Request) {
-  try {
-    const parsed = z.object({ id: z.string().uuid() }).safeParse(await req.json().catch(() => null));
-    if (!parsed.success) return failure("Invalid scheduled task", 400);
-
-    const { email } = getApiIdentity(req);
-    const supabase = sb();
-    const { data: schedule, error: scheduleError } = await supabase
+export const DELETE = apiRoute(
+  {
+    access: ["can_nrd"],
+    body: z.object({ id: z.string().uuid() }),
+    maxBytes: 8 * 1024,
+    invalid: "Invalid scheduled task",
+    failure: "Scheduled task could not be deleted",
+  },
+  async ({ body, identity, db }) => {
+    const { email } = identity;
+    const { data: schedule, error: scheduleError } = await db
       .from("nrd_schedules")
       .select("id")
-      .eq("id", parsed.data.id)
+      .eq("id", body.id)
       .eq("user_email", email)
       .maybeSingle();
     if (scheduleError) throw scheduleError;
@@ -126,7 +120,7 @@ export async function DELETE(req: Request) {
 
     // A task of this schedule that is running now stops at once.
     const now = new Date();
-    const { data: running, error: runningError } = await supabase
+    const { data: running, error: runningError } = await db
       .from("nrd_time_logs")
       .select("id,started_at")
       .eq("schedule_id", schedule.id)
@@ -137,7 +131,7 @@ export async function DELETE(req: Request) {
         1,
         Math.round((now.getTime() - new Date(log.started_at).getTime()) / 60_000)
       );
-      const { error } = await supabase
+      const { error } = await db
         .from("nrd_time_logs")
         .update({ ended_at: now.toISOString(), duration_minutes: minutes })
         .eq("id", log.id)
@@ -145,11 +139,8 @@ export async function DELETE(req: Request) {
       if (error) throw error;
     }
 
-    const { error } = await supabase.from("nrd_schedules").delete().eq("id", schedule.id);
+    const { error } = await db.from("nrd_schedules").delete().eq("id", schedule.id);
     if (error) throw error;
-    return NextResponse.json({ ok: true });
-  } catch (error) {
-    console.error("NRD SCHEDULE DELETE ERROR", error);
-    return failure("Scheduled task could not be deleted", 500);
+    return Response.json({ ok: true });
   }
-}
+);

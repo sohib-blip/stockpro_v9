@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { errorMessage } from "@/lib/error-message";
+import { hiddenErrorMessage } from "@/lib/api-error";
 
 export const runtime = "nodejs";
 
@@ -27,7 +27,14 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true });
   } catch (e) {
     return NextResponse.json(
-      { ok: false, error: errorMessage(e, "Delete failed") },
+      {
+        ok: false,
+        error: hiddenErrorMessage(
+          "API /api/accessory-bins/delete failed:",
+          e,
+          "Delete failed"
+        ),
+      },
       { status: 500 }
     );
   }

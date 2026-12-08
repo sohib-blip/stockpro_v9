@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { errorMessage } from "@/lib/error-message";
+import { hiddenErrorMessage } from "@/lib/api-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -84,12 +84,10 @@ export async function GET(req: Request) {
       }
     );
   } catch (e) {
-    console.error("SUPPLY HISTORY FAILED:", e);
-
     return NextResponse.json(
       {
         ok: false,
-        error: errorMessage(e, "Supply history failed"),
+        error: hiddenErrorMessage("SUPPLY HISTORY FAILED:", e, "Supply history failed"),
       },
       {
         status: 500,

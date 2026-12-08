@@ -8,7 +8,7 @@ import {
   mergeReturnDeviceOptions,
   returnRequiresCanonicalItem,
 } from "@/lib/returns";
-import { errorMessage } from "@/lib/error-message";
+import { hiddenErrorMessage } from "@/lib/api-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -251,7 +251,14 @@ export async function POST(req: Request) {
     });
   } catch (e) {
     return NextResponse.json(
-      { ok: false, error: errorMessage(e, "Return preview failed") },
+      {
+        ok: false,
+        error: hiddenErrorMessage(
+          "API /api/returns/preview failed:",
+          e,
+          "Return preview failed"
+        ),
+      },
       { status: 500 }
     );
   }

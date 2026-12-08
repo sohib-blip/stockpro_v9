@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { hiddenErrorMessage } from "@/lib/api-error";
 import { createClient } from "@supabase/supabase-js";
 import {
   areLowStockEmailsEnabled,
@@ -62,7 +63,14 @@ export async function GET(req: Request) {
 
   if (summaryError) {
     return NextResponse.json(
-      { ok: false, error: summaryError.message },
+      {
+        ok: false,
+        error: hiddenErrorMessage(
+          "API /api/cron/low-stock failed:",
+          summaryError,
+          "Low stock check failed"
+        ),
+      },
       { status: 500 }
     );
   }

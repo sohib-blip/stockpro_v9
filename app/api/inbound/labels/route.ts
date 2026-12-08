@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import QRCode from "qrcode";
-import { errorMessage } from "@/lib/error-message";
+import { hiddenErrorMessage } from "@/lib/api-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -233,7 +233,14 @@ export async function GET(req: Request) {
     });
   } catch (e) {
     return NextResponse.json(
-      { ok: false, error: errorMessage(e, "Label generation failed") },
+      {
+        ok: false,
+        error: hiddenErrorMessage(
+          "API /api/inbound/labels failed:",
+          e,
+          "Label generation failed"
+        ),
+      },
       { status: 500 }
     );
   }

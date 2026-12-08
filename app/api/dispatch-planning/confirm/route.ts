@@ -4,7 +4,11 @@ import { getApiIdentity } from "@/lib/api-identity";
 import { supabaseService } from "@/lib/auth";
 import { applyDispatchPackagingSelections } from "@/lib/dispatch-planning";
 import { dispatchCompositionKey } from "@/lib/dispatch-learning";
-import { verifyDispatchPreviewToken } from "@/lib/dispatch-preview-token";
+import { hiddenErrorMessage } from "@/lib/api-error";
+import {
+  DispatchPreviewError,
+  verifyDispatchPreviewToken,
+} from "@/lib/dispatch-preview-token";
 import {
   loadDispatchPackagingOptions,
   loadDispatchPackagingRules,
@@ -57,7 +61,17 @@ export async function POST(req: Request) {
       preview = verifyDispatchPreviewToken(parsed.data.preview_token);
     } catch (error) {
       return NextResponse.json(
-        { ok: false, error: error instanceof Error ? error.message : "Invalid dispatch preview." },
+        {
+          ok: false,
+          error:
+            error instanceof DispatchPreviewError
+              ? error.message
+              : hiddenErrorMessage(
+                "DISPATCH PREVIEW TOKEN ERROR",
+                error,
+                "Invalid dispatch preview."
+              ),
+        },
         { status: 400 }
       );
     }

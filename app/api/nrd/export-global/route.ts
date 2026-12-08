@@ -4,7 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import * as XLSX from "xlsx";
 import { getApiIdentity } from "@/lib/api-identity";
 import { readAllPages, rowsOrThrow } from "@/lib/supabase/read-all-pages";
-import { errorMessage } from "@/lib/error-message";
+import { hiddenErrorMessage } from "@/lib/api-error";
 import { nrdMonthRange } from "@/lib/nrd-time";
 
 export const runtime = "nodejs";
@@ -195,7 +195,14 @@ export async function GET(req: Request) {
     });
   } catch (e) {
     return NextResponse.json(
-      { ok: false, error: errorMessage(e, "Global NRD export failed") },
+      {
+        ok: false,
+        error: hiddenErrorMessage(
+          "API /api/nrd/export-global failed:",
+          e,
+          "Global NRD export failed"
+        ),
+      },
       { status: 500 }
     );
   }

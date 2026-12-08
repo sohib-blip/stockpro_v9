@@ -6,7 +6,7 @@ import {
   readInChunks,
   rowsOrThrow,
 } from "@/lib/supabase/read-all-pages";
-import { errorMessage } from "@/lib/error-message";
+import { hiddenErrorMessage } from "@/lib/api-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -146,7 +146,14 @@ export async function GET(req: Request) {
     });
   } catch (e) {
     return NextResponse.json(
-      { ok: false, error: errorMessage(e, "Export failed") },
+      {
+        ok: false,
+        error: hiddenErrorMessage(
+          "API /api/outbound/export failed:",
+          e,
+          "Export failed"
+        ),
+      },
       { status: 500 }
     );
   }

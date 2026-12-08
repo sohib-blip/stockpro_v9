@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { loadSupplyOrdersWithItems } from "@/lib/supply-orders";
-import { errorMessage } from "@/lib/error-message";
+import { hiddenErrorMessage } from "@/lib/api-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,7 +34,7 @@ export async function GET() {
     return NextResponse.json(
       {
         ok: false,
-        error: errorMessage(e, "Supply list failed"),
+        error: hiddenErrorMessage("API /api/supply/list failed:", e, "Supply list failed"),
       },
       { status: 500 }
     );

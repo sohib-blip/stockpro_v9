@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { hiddenErrorMessage } from "@/lib/api-error";
 import { createClient } from "@supabase/supabase-js";
 import { resolveApiUserEmail } from "@/lib/api-identity";
 import { trySyncNrdForUser } from "@/lib/nrd-sync";
@@ -133,17 +134,10 @@ export async function POST(req: Request) {
       row: updatedLog,
     });
   } catch (error: unknown) {
-    console.error("NRD STOP FAILED:", error);
-
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Stop NRD failed";
-
     return NextResponse.json(
       {
         ok: false,
-        error: message,
+        error: hiddenErrorMessage("NRD STOP FAILED:", error, "Stop NRD failed"),
       },
       {
         status: 500,

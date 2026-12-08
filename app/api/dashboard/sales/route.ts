@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { hiddenErrorMessage } from "@/lib/api-error";
 import { createClient } from "@supabase/supabase-js";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,14 @@ export async function GET() {
   .order("total_out", { ascending: false });
 
  if (error) {
-  return NextResponse.json({ ok:false, error:error.message });
+  return NextResponse.json({
+    ok: false,
+    error: hiddenErrorMessage(
+      "API /api/dashboard/sales failed:",
+      error,
+      "Sales data could not be loaded"
+    ),
+  });
  }
 
  return NextResponse.json({

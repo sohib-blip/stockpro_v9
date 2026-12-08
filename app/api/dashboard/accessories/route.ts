@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { hiddenErrorMessage } from "@/lib/api-error";
 import { createClient } from "@supabase/supabase-js";
 import { mergeDashboardInventoryRows } from "@/lib/dashboard-inventory-rows";
 
@@ -31,7 +32,14 @@ export async function GET() {
   const error = accessoriesError || packagingError;
   if (error) {
     return NextResponse.json(
-      { ok: false, error: error.message },
+      {
+        ok: false,
+        error: hiddenErrorMessage(
+          "API /api/dashboard/accessories failed:",
+          error,
+          "Accessory stock could not be loaded"
+        ),
+      },
       { status: 500 }
     );
   }

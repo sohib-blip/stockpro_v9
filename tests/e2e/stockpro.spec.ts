@@ -341,7 +341,10 @@ test.describe.serial("StockPro staging end-to-end", () => {
     await inviteCard.locator("select").selectOption("viewer");
     await inviteCard.getByRole("button", { name: "Send Invitation" }).click();
     const invitationSent = page.getByText("Invitation sent and access configured");
-    const invitationRateLimit = page.getByText(/email rate limit exceeded/i);
+    // Supabase "email rate limit exceeded", shown in plain words.
+    const invitationRateLimit = page.getByText(
+      "Too many invitation emails were sent. Try again later."
+    );
     await expect(invitationSent.or(invitationRateLimit)).toBeVisible();
 
     if (await invitationSent.isVisible()) {

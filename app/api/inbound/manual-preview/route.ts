@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { deviceIdMismatch, isDeviceId, noDeviceIdsMessage } from "@/lib/device-serials";
-import { errorMessage } from "@/lib/error-message";
+import { hiddenErrorMessage } from "@/lib/api-error";
 
 export const runtime = "nodejs";
 
@@ -78,6 +78,13 @@ export async function POST(req: Request) {
       preview_imeis: newOnes,
     });
   } catch (e) {
-    return NextResponse.json({ ok: false, error: errorMessage(e, "Preview failed") }, { status: 500 });
+    return NextResponse.json({
+      ok: false,
+      error: hiddenErrorMessage(
+        "API /api/inbound/manual-preview failed:",
+        e,
+        "Preview failed"
+      ),
+    }, { status: 500 });
   }
 }

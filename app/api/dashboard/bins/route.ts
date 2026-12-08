@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { hiddenErrorMessage } from "@/lib/api-error";
 import { createClient } from "@supabase/supabase-js";
 import { mergeDashboardBinRows } from "@/lib/dashboard-bin-rows";
 
@@ -26,7 +27,14 @@ export async function GET() {
 
  const error = binsError || stockError;
  if (error) {
-  return NextResponse.json({ ok:false, error:error.message }, { status:500 });
+  return NextResponse.json({
+    ok: false,
+    error: hiddenErrorMessage(
+      "API /api/dashboard/bins failed:",
+      error,
+      "Device stock could not be loaded"
+    ),
+  }, { status:500 });
  }
 
  return NextResponse.json({

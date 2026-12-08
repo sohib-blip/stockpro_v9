@@ -1,6 +1,5 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { apiFailure, apiRoute } from "@/lib/api/route";
 import {
   RETURN_STATUS_VALUES,
   extractReturnImeis,
@@ -8,16 +7,13 @@ import {
   mergeReturnDeviceOptions,
   returnRequiresCanonicalItem,
 } from "@/lib/returns";
-import { hiddenErrorMessage } from "@/lib/api-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+// 25,000 characters of pasted IMEIs or 500 lines, plus the return status.
+const MAX_BODY_BYTES = 128 * 1024;
 
 const returnPreviewSchema = z
   .object({
@@ -71,53 +67,42 @@ type ValidReturn = {
   inventory_match: "known" | "unknown";
 };
 
-export async function POST(req: Request) {
-  try {
-    const parsed = returnPreviewSchema.safeParse(
-      await req.json().catch(() => null)
-    );
-    if (!parsed.success) {
-      return NextResponse.json(
-        { ok: false, error: "Invalid return preview" },
-        { status: 400 }
-      );
-    }
-
-    const submittedLines = parsed.data.lines?.length
-      ? parsed.data.lines.map((line) => ({
+// Customer Returns: check the returned IMEIs before they are recorded.
+export const POST = apiRoute(
+  {
+    access: ["can_returns"],
+    body: returnPreviewSchema,
+    maxBytes: MAX_BODY_BYTES,
+    invalid: "Invalid return preview",
+    failure: "Return preview failed",
+  },
+  async ({ body, db }) => {
+    const submittedLines = body.lines?.length
+      ? body.lines.map((line) => ({
           imei: line.imei,
           reported_device: line.reported_device?.trim() || null,
         }))
-      : extractReturnImeis(parsed.data.imeisText).map((imei) => ({
+      : extractReturnImeis(body.imeisText).map((imei) => ({
           imei,
-          reported_device: parsed.data.reported_device?.trim() || null,
+          reported_device: body.reported_device?.trim() || null,
         }));
     const imeis = submittedLines.map((line) => line.imei);
 
     if (imeis.length === 0) {
-      return NextResponse.json({ ok: false, error: "No valid IMEIs found" }, { status: 400 });
+      return apiFailure(400, "No valid IMEIs found");
     }
 
     if (imeis.length > 500) {
-      return NextResponse.json(
-        { ok: false, error: "A maximum of 500 IMEIs can be returned at once" },
-        { status: 400 }
-      );
+      return apiFailure(400, "A maximum of 500 IMEIs can be returned at once");
     }
 
     if (new Set(imeis).size !== imeis.length) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: "Each IMEI can appear only once in the same return",
-        },
-        { status: 400 }
-      );
+      return apiFailure(400, "Each IMEI can appear only once in the same return");
     }
 
     const reportedDeviceByImei = new Map<string, string>();
-    if (parsed.data.return_status !== "available") {
-      const { data: bins, error: binsError } = await supabase
+    if (body.return_status !== "available") {
+      const { data: bins, error: binsError } = await db
         .from("bins")
         .select("name")
         .order("name", { ascending: true });
@@ -128,23 +113,17 @@ export async function POST(req: Request) {
       );
       for (const line of submittedLines) {
         const reportedDevice = matchReturnDeviceOption(
-          line.reported_device || parsed.data.reported_device || "",
+          line.reported_device || body.reported_device || "",
           options
         );
         if (!reportedDevice) {
-          return NextResponse.json(
-            {
-              ok: false,
-              error: `Select a valid device for IMEI ${line.imei}`,
-            },
-            { status: 400 }
-          );
+          return apiFailure(400, `Select a valid device for IMEI ${line.imei}`);
         }
         reportedDeviceByImei.set(line.imei, reportedDevice);
       }
     }
 
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from("items")
       .select(`
         item_id,
@@ -176,7 +155,7 @@ export async function POST(req: Request) {
       const item = foundMap.get(imei);
 
       if (!item) {
-        if (returnRequiresCanonicalItem(parsed.data.return_status)) {
+        if (returnRequiresCanonicalItem(body.return_status)) {
           unknown_imeis.push(imei);
           continue;
         }
@@ -188,7 +167,7 @@ export async function POST(req: Request) {
           reported_device: reportedDeviceByImei.get(imei),
           previous_box: "",
           previous_floor: "",
-          return_status: parsed.data.return_status,
+          return_status: body.return_status,
           stock_action: "no_stock_change",
           inventory_match: "unknown",
         });
@@ -212,9 +191,9 @@ export async function POST(req: Request) {
           reported_device: reportedDeviceByImei.get(imei) || null,
           previous_box: item.boxes?.box_code || "",
           previous_floor: item.boxes?.floor || "",
-          return_status: parsed.data.return_status,
+          return_status: body.return_status,
           stock_action:
-            parsed.data.return_status === "available"
+            body.return_status === "available"
               ? "added_to_stock"
               : "no_stock_change",
           inventory_match: "known",
@@ -233,33 +212,21 @@ export async function POST(req: Request) {
       new Set(reportedDeviceByImei.values())
     );
 
-    return NextResponse.json({
+    return {
       ok: true,
       total_scanned: imeis.length,
       valid_returns,
       already_in_stock,
       unknown_imeis,
-      return_status: parsed.data.return_status,
+      return_status: body.return_status,
       reported_device:
         reportedDevices.length === 1 ? reportedDevices[0] : null,
       device_count: Object.keys(breakdown).length,
       stock_action:
-        parsed.data.return_status === "available"
+        body.return_status === "available"
           ? "added_to_stock"
           : "no_stock_change",
       breakdown: Object.entries(breakdown).map(([device, qty]) => ({ device, qty })),
-    });
-  } catch (e) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: hiddenErrorMessage(
-          "API /api/returns/preview failed:",
-          e,
-          "Return preview failed"
-        ),
-      },
-      { status: 500 }
-    );
+    };
   }
-}
+);

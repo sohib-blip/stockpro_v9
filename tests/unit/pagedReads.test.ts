@@ -314,7 +314,9 @@ describe("routes past the 1,000-row cap", () => {
     };
 
     const { GET } = await import("../../app/api/returns/export/route");
-    const response = await GET();
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", TEST_SERVICE_ROLE_KEY);
+    const response = await GET(signedRequest("/api/returns/export"));
+    vi.unstubAllEnvs();
     expect(response.status).toBe(200);
     const rows = sheetRows(await response.arrayBuffer());
     expectAllOnce(

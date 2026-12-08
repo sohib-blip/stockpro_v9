@@ -1,7 +1,5 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { getApiIdentity } from "@/lib/api-identity";
+import { apiFailure, apiRoute } from "@/lib/api/route";
 import {
   RETURN_COUNTRY_CODES,
   RETURN_COURIER_VALUES,
@@ -84,88 +82,69 @@ const returnCommandSchema = z
     });
   });
 
-function serviceClient() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { persistSession: false } }
-  );
-}
-
 function commandErrorStatus(code?: string) {
   if (code === "22023" || code === "P0002") return 400;
   if (code === "23505" || code === "40001") return 409;
   return 500;
 }
 
-export async function POST(req: Request) {
-  try {
-    const parsed = returnCommandSchema.safeParse(
-      await req.json().catch(() => null)
-    );
+// 500 returned items with their IMEI and device, plus the return details.
+const MAX_BODY_BYTES = 256 * 1024;
 
-    if (!parsed.success) {
-      return NextResponse.json(
-        { ok: false, error: "Invalid return confirmation" },
-        { status: 400 }
-      );
-    }
-
-    const identity = getApiIdentity(req);
-    const operationId = parsed.data.operation_id || crypto.randomUUID();
-    const items = parsed.data.items.map((item) => ({
+// Customer Returns: record the previewed returns.
+export const POST = apiRoute(
+  {
+    access: ["can_returns"],
+    body: returnCommandSchema,
+    maxBytes: MAX_BODY_BYTES,
+    invalid: "Invalid return confirmation",
+    failure: "Return confirmation failed",
+  },
+  async ({ body, identity, db }) => {
+    const operationId = body.operation_id || crypto.randomUUID();
+    const items = body.items.map((item) => ({
       item_id: item.item_id || null,
       imei: item.imei || null,
       reported_device:
-        parsed.data.return_status === "available"
+        body.return_status === "available"
           ? null
           : item.reported_device?.trim() ||
-            parsed.data.reported_device?.trim() ||
+            body.reported_device?.trim() ||
             null,
     }));
-    const { data, error } = await serviceClient().rpc(
+    const { data, error } = await db.rpc(
       "confirm_return_batch_v4",
       {
         p_operation_id: operationId,
         p_actor_id: identity.userId,
         p_actor: identity.email,
         p_items: items,
-        p_target_box: parsed.data.target_box || null,
-        p_target_floor: parsed.data.target_floor || null,
-        p_return_ref: parsed.data.return_ref,
-        p_return_reason: parsed.data.return_reason,
-        p_return_status: parsed.data.return_status,
-        p_courier: parsed.data.courier,
-        p_country_code: parsed.data.country_code,
-        p_customer: parsed.data.customer,
-        p_sur_id: parsed.data.sur_id,
+        p_target_box: body.target_box || null,
+        p_target_floor: body.target_floor || null,
+        p_return_ref: body.return_ref,
+        p_return_reason: body.return_reason,
+        p_return_status: body.return_status,
+        p_courier: body.courier,
+        p_country_code: body.country_code,
+        p_customer: body.customer,
+        p_sur_id: body.sur_id,
       }
     );
 
     if (error) {
       console.error("RETURN COMMAND ERROR", error);
-      return NextResponse.json(
-        {
-          ok: false,
-          error:
-            error.code === "40001"
-              ? "The return state changed. Please preview and try again."
-              : error.code === "P0002"
-                ? "One or more return items no longer exist."
-                : error.code === "22023"
-                  ? "Invalid return confirmation"
-                  : "Return confirmation failed",
-        },
-        { status: commandErrorStatus(error.code) }
+      return apiFailure(
+        commandErrorStatus(error.code),
+        error.code === "40001"
+          ? "The return state changed. Please preview and try again."
+          : error.code === "P0002"
+            ? "One or more return items no longer exist."
+            : error.code === "22023"
+              ? "Invalid return confirmation"
+              : "Return confirmation failed"
       );
     }
 
-    return NextResponse.json(data);
-  } catch (error) {
-    console.error("RETURN CONFIRM ERROR", error);
-    return NextResponse.json(
-      { ok: false, error: "Return confirmation failed" },
-      { status: 500 }
-    );
+    return Response.json(data);
   }
-}
+);

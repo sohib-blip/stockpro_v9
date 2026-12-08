@@ -1,17 +1,10 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getApiIdentity } from "@/lib/api-identity";
-import { supabaseService } from "@/lib/auth";
+import { apiFailure, apiRoute } from "@/lib/api/route";
 import {
   RETURN_COUNTRY_CODES,
   RETURN_COURIER_VALUES,
   RETURN_STATUS_VALUES,
 } from "@/lib/returns";
-import {
-  acquireWorkloadLease,
-  releaseWorkloadLease,
-  workloadRejectionResponse,
-} from "@/lib/security/workload-budget";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -56,41 +49,50 @@ function encodeCursor(row: { created_at: string; history_key: string }) {
   ).toString("base64url");
 }
 
-export async function GET(req: Request) {
-  let cursor: z.infer<typeof cursorSchema> | null;
-  let filters: z.infer<typeof historyFiltersSchema>;
-  let operationId: string | null;
-  try {
-    const searchParams = new URL(req.url).searchParams;
-    const rawOperationId = searchParams.get("operation_id");
-    operationId = rawOperationId
-      ? operationIdSchema.parse(rawOperationId)
-      : null;
-    cursor = decodeCursor(searchParams.get("cursor"));
-    filters = historyFiltersSchema.parse({
-      search: searchParams.get("search") || "",
-      month: searchParams.get("month") || "",
-      status: searchParams.get("status") || "",
-      courier: searchParams.get("courier") || "",
-      country: searchParams.get("country") || "",
-    });
-  } catch {
-    return NextResponse.json(
-      { ok: false, error: "Invalid return history query" },
-      { status: 400 }
-    );
-  }
-
-  const identity = getApiIdentity(req);
-  const admission = await acquireWorkloadLease(req, "returnsHistory", {
-    principal: identity.userId,
+// Empty parameters count as absent; the cursor is the opaque one we sent.
+const querySchema = z
+  .object({
+    operation_id: z.string().optional(),
+    cursor: z.string().optional(),
+    search: z.string().optional(),
+    month: z.string().optional(),
+    status: z.string().optional(),
+    courier: z.string().optional(),
+    country: z.string().optional(),
+  })
+  .transform((query, context) => {
+    try {
+      return {
+        operationId: query.operation_id
+          ? operationIdSchema.parse(query.operation_id)
+          : null,
+        cursor: decodeCursor(query.cursor || null),
+        filters: historyFiltersSchema.parse({
+          search: query.search || "",
+          month: query.month || "",
+          status: query.status || "",
+          courier: query.courier || "",
+          country: query.country || "",
+        }),
+      };
+    } catch {
+      context.addIssue({ code: "custom", message: "Invalid return history query" });
+      return z.NEVER;
+    }
   });
-  if (!admission.ok) return workloadRejectionResponse(admission);
 
-  try {
+// Customer Returns: history, one operation's IMEIs or a page of operations.
+export const GET = apiRoute(
+  {
+    access: ["can_returns"],
+    query: querySchema,
+    invalid: "Invalid return history query",
+    workload: "returnsHistory",
+    failure: "Returns history failed",
+  },
+  async ({ query: { operationId, cursor, filters }, db }) => {
     if (operationId) {
-      const service = supabaseService();
-      const { data, error } = await service
+      const { data, error } = await db
         .from("return_records")
         .select(`
           id,
@@ -119,16 +121,13 @@ export async function GET(req: Request) {
         .limit(OPERATION_ITEM_LIMIT);
       if (error) throw error;
       if (!data?.length) {
-        return NextResponse.json(
-          { ok: false, error: "Return operation not found" },
-          { status: 404 }
-        );
+        return apiFailure(404, "Return operation not found");
       }
 
       const deviceIds = Array.from(
         new Set(data.map((row) => row.device_id).filter(Boolean))
       );
-      const { data: bins, error: binsError } = await service
+      const { data: bins, error: binsError } = await db
         .from("bins")
         .select("id,name")
         .in(
@@ -142,7 +141,7 @@ export async function GET(req: Request) {
         (bins || []).map((bin) => [String(bin.id), String(bin.name || "")])
       );
 
-      return NextResponse.json({
+      return {
         ok: true,
         operation_id: operationId,
         rows: data.map((row) => ({
@@ -152,10 +151,10 @@ export async function GET(req: Request) {
             deviceById.get(String(row.device_id)) ||
             "",
         })),
-      });
+      };
     }
 
-    const { data, error } = await supabaseService().rpc(
+    const { data, error } = await db.rpc(
       "get_return_operation_history_page",
       {
         p_cursor_created_at: cursor?.created_at || null,
@@ -176,7 +175,7 @@ export async function GET(req: Request) {
     const rows = fetched.slice(0, HISTORY_PAGE_SIZE);
     const last = rows.at(-1);
 
-    return NextResponse.json({
+    return {
       ok: true,
       rows: rows.map((row: Record<string, unknown>) => {
         const publicRow = { ...row };
@@ -191,14 +190,6 @@ export async function GET(req: Request) {
               history_key: last.history_key,
             })
           : null,
-    });
-  } catch (error) {
-    console.error("RETURNS HISTORY ERROR", error);
-    return NextResponse.json(
-      { ok: false, error: "Returns history failed" },
-      { status: 500 }
-    );
-  } finally {
-    await releaseWorkloadLease(admission.leaseId);
+    };
   }
-}
+);

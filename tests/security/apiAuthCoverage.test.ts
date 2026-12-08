@@ -19,7 +19,9 @@ describe("API authentication coverage", () => {
     const missingPolicies = findRouteFiles(API_ROOT).flatMap((route) => {
       const source = readFileSync(route, "utf8");
       const methods = Array.from(
-        source.matchAll(/export async function (GET|POST|PUT|PATCH|DELETE)/g),
+        source.matchAll(
+          /export (?:async function|const) (GET|POST|PUT|PATCH|DELETE)\b/g
+        ),
         (match) => match[1]
       );
       const relative = route

@@ -478,7 +478,11 @@ describe("routes past the 1,000-row cap", () => {
     };
 
     const { GET } = await import("../../app/api/admin/users/route");
-    const json = await (await GET(new Request("http://localhost/api/admin/users"))).json();
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", TEST_SERVICE_ROLE_KEY);
+    const json = await (
+      await GET(signedRequest("/api/admin/users", { role: "admin" }))
+    ).json();
+    vi.unstubAllEnvs();
     expect(json.ok).toBe(true);
     expectAllOnce(
       json.users.map((user: Row) => user.email),

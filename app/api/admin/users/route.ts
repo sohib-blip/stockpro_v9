@@ -7,7 +7,8 @@ import {
   permissionsForRole,
   ROLE_VALUES,
 } from "@/lib/access-control";
-import { authorizeApiRequest, supabaseService } from "@/lib/auth";
+import { supabaseService } from "@/lib/auth";
+import { apiFailure, apiRoute } from "@/lib/api/route";
 import {
   saveSecurityAlertRecipient,
   securityAlertRecipientIds,
@@ -47,10 +48,6 @@ const inviteSchema = z.object({
   role: roleSchema,
   permissions: permissionsSchema,
 });
-
-async function requireAdmin(req: Request) {
-  return authorizeApiRequest(req, ["can_admin"]);
-}
 
 async function saveAccess(
   userId: string,
@@ -117,164 +114,121 @@ function loadUserDirectory(supabase: ReturnType<typeof supabaseService>) {
   ]);
 }
 
-export async function GET(req: Request) {
-  const admin = await requireAdmin(req);
-  if (!admin.ok) {
-    return NextResponse.json(
-      { ok: false, error: admin.error },
-      { status: admin.status }
-    );
-  }
+// Admin > User Access: every account with its role, permissions and IT-contact flag.
+export const GET = apiRoute(
+  { access: ["can_admin"], failure: "Unable to load users" },
+  async ({ identity, db: supabase }) => {
+    const [users, roles, permissions, itContacts] = await loadUserDirectory(supabase);
 
-  const supabase = supabaseService();
-  let directory: Awaited<ReturnType<typeof loadUserDirectory>>;
-  try {
-    directory = await loadUserDirectory(supabase);
-  } catch (error) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: hiddenErrorMessage(
-          "API /api/admin/users failed:",
-          error,
-          "Unable to load users"
-        ),
-      },
-      { status: 500 }
+    const roleByUser = new Map(
+      roles.map((row) => [row.user_id, row.role as AppRole])
     );
-  }
-  const [users, roles, permissions, itContacts] = directory;
-
-  const roleByUser = new Map(
-    roles.map((row) => [row.user_id, row.role as AppRole])
-  );
-  const permissionsByUser = new Map(
-    permissions.map((row) => [
-      row.user_id,
-      normalizePermissions(row),
-    ])
-  );
-
-  return NextResponse.json({
-    ok: true,
-    current_user_id: admin.user.id,
-    users: users.map((user) => ({
-      id: user.id,
-      email: user.email ?? "",
-      created_at: user.created_at,
-      last_sign_in_at: user.last_sign_in_at ?? null,
-      role: roleByUser.get(user.id) ?? null,
-      permissions: permissionsByUser.get(user.id) ?? null,
-      security_alerts: itContacts?.has(user.id) ?? false,
-    })),
-    security_alerts_available: itContacts !== null,
-  });
-}
-
-export async function PUT(req: Request) {
-  const admin = await requireAdmin(req);
-  if (!admin.ok) {
-    return NextResponse.json(
-      { ok: false, error: admin.error },
-      { status: admin.status }
+    const permissionsByUser = new Map(
+      permissions.map((row) => [
+        row.user_id,
+        normalizePermissions(row),
+      ])
     );
-  }
 
-  const parsed = updateSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) {
-    return NextResponse.json(
-      { ok: false, error: "Invalid role or permissions" },
-      { status: 400 }
-    );
-  }
-
-  try {
-    const permissions = await saveAccess(
-      parsed.data.user_id,
-      parsed.data.role,
-      parsed.data.permissions
-    );
-    await saveSecurityAlertRecipient(
-      supabaseService(),
-      parsed.data.user_id,
-      parsed.data.role,
-      parsed.data.security_alerts,
-      admin.user.email ?? null
-    );
-    return NextResponse.json({
+    return {
       ok: true,
-      role: parsed.data.role,
-      permissions,
-    });
-  } catch (error) {
-    // Raised on purpose by save_user_access: safe and useful to show.
-    if ((error as { message?: unknown } | null)?.message === LAST_ADMIN_MESSAGE) {
+      current_user_id: identity.userId,
+      users: users.map((user) => ({
+        id: user.id,
+        email: user.email ?? "",
+        created_at: user.created_at,
+        last_sign_in_at: user.last_sign_in_at ?? null,
+        role: roleByUser.get(user.id) ?? null,
+        permissions: permissionsByUser.get(user.id) ?? null,
+        security_alerts: itContacts?.has(user.id) ?? false,
+      })),
+      security_alerts_available: itContacts !== null,
+    };
+  }
+);
+
+// Admin > User Access: change an account's role and permissions.
+export const PUT = apiRoute(
+  {
+    access: ["can_admin"],
+    body: updateSchema,
+    maxBytes: 16 * 1024,
+    invalid: "Invalid role or permissions",
+    failure: "Unable to save access",
+  },
+  async ({ body, identity, db }) => {
+    try {
+      const permissions = await saveAccess(
+        body.user_id,
+        body.role,
+        body.permissions
+      );
+      await saveSecurityAlertRecipient(
+        db,
+        body.user_id,
+        body.role,
+        body.security_alerts,
+        identity.email
+      );
+      return NextResponse.json({
+        ok: true,
+        role: body.role,
+        permissions,
+      });
+    } catch (error) {
+      // Raised on purpose by save_user_access: safe and useful to show.
+      if ((error as { message?: unknown } | null)?.message === LAST_ADMIN_MESSAGE) {
+        return apiFailure(409, LAST_ADMIN_MESSAGE);
+      }
+      throw error;
+    }
+  }
+);
+
+// Admin > User Access: invite someone by email with a role and permissions.
+export const POST = apiRoute(
+  {
+    access: ["can_admin"],
+    body: inviteSchema,
+    maxBytes: 16 * 1024,
+    invalid: "A valid email, role and permissions are required",
+    failure: "Unable to invite user",
+  },
+  async ({ req, body, db: supabase }) => {
+    const { data, error } = await supabase.auth.admin.inviteUserByEmail(
+      body.email.trim().toLowerCase(),
+      { redirectTo: siteLink("/set-password", req.url) }
+    );
+
+    if (error || !data.user) {
       return NextResponse.json(
-        { ok: false, error: LAST_ADMIN_MESSAGE },
-        { status: 409 }
+        { ok: false, error: inviteErrorMessage(error) },
+        { status: 400 }
       );
     }
-    return NextResponse.json(
-      {
-        ok: false,
-        error: hiddenErrorMessage("API /api/admin/users failed:", error, "Unable to save access"),
-      },
-      { status: 500 }
-    );
-  }
-}
 
-export async function POST(req: Request) {
-  const admin = await requireAdmin(req);
-  if (!admin.ok) {
-    return NextResponse.json(
-      { ok: false, error: admin.error },
-      { status: admin.status }
-    );
+    try {
+      const permissions = await saveAccess(
+        data.user.id,
+        body.role,
+        body.permissions
+      );
+      return NextResponse.json(
+        { ok: true, user_id: data.user.id, permissions },
+        { status: 201 }
+      );
+    } catch (saveError) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: hiddenErrorMessage(
+            "API /api/admin/users failed:",
+            saveError,
+            "User invited but access could not be saved"
+          ),
+        },
+        { status: 500 }
+      );
+    }
   }
-
-  const parsed = inviteSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) {
-    return NextResponse.json(
-      { ok: false, error: "A valid email, role and permissions are required" },
-      { status: 400 }
-    );
-  }
-
-  const supabase = supabaseService();
-  const { data, error } = await supabase.auth.admin.inviteUserByEmail(
-    parsed.data.email.trim().toLowerCase(),
-    { redirectTo: siteLink("/set-password", req.url) }
-  );
-
-  if (error || !data.user) {
-    return NextResponse.json(
-      { ok: false, error: inviteErrorMessage(error) },
-      { status: 400 }
-    );
-  }
-
-  try {
-    const permissions = await saveAccess(
-      data.user.id,
-      parsed.data.role,
-      parsed.data.permissions
-    );
-    return NextResponse.json(
-      { ok: true, user_id: data.user.id, permissions },
-      { status: 201 }
-    );
-  } catch (saveError) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: hiddenErrorMessage(
-          "API /api/admin/users failed:",
-          saveError,
-          "User invited but access could not be saved"
-        ),
-      },
-      { status: 500 }
-    );
-  }
-}
+);

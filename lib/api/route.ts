@@ -31,6 +31,10 @@ type ApiRouteOptions<Body, Query> = {
   // Query-string schema (unknown parameters such as cache busters are ignored
   // by z.object).
   query?: z.ZodType<Query>;
+  // The route's own 400 message, when the screen shows a specific text; it
+  // receives the schema issues (none when the body is not JSON). By default
+  // the message names the first invalid field and why.
+  invalid?: string | ((issues: readonly z.core.$ZodIssue[]) => string);
   // Optional rate and concurrency budget (lib/security/workload-budget.ts).
   workload?: WorkloadName;
   // Neutral message sent to the browser for an unexpected failure; the error
@@ -110,21 +114,33 @@ export function apiRoute<Body = undefined, Query = undefined>(
 
     let leaseId: string | null = null;
     try {
+      const invalid = (issues: readonly z.core.$ZodIssue[], fallback: string) =>
+        apiFailure(
+          400,
+          typeof options.invalid === "function"
+            ? options.invalid(issues)
+            : options.invalid ?? fallback
+        );
+
       let query = undefined as Query;
       if (options.query) {
         const parsed = options.query.safeParse(
           Object.fromEntries(new URL(req.url).searchParams)
         );
-        if (!parsed.success) return apiFailure(400, invalidRequest(parsed.error.issues));
+        if (!parsed.success) {
+          return invalid(parsed.error.issues, invalidRequest(parsed.error.issues));
+        }
         query = parsed.data;
       }
 
       let body = undefined as Body;
       if (options.body) {
         const json = await readJson(req, options.maxBytes ?? DEFAULT_MAX_BODY_BYTES);
-        if (!json.ok) return apiFailure(400, "Invalid request: the body is not valid JSON");
+        if (!json.ok) return invalid([], "Invalid request: the body is not valid JSON");
         const parsed = options.body.safeParse(json.value);
-        if (!parsed.success) return apiFailure(400, invalidRequest(parsed.error.issues));
+        if (!parsed.success) {
+          return invalid(parsed.error.issues, invalidRequest(parsed.error.issues));
+        }
         body = parsed.data;
       }
 

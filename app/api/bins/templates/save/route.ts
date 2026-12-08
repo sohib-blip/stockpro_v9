@@ -1,76 +1,41 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import { hiddenErrorMessage } from "@/lib/api-error";
+import { z } from "zod";
+import { apiRoute } from "@/lib/api/route";
 
 export const runtime = "nodejs";
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+const MAX_RULE_COUNT = 1_000_000;
 
-export async function POST(req: Request) {
-  try {
-    const body = await req.json();
+// An empty or zero count means 1, as the screen always meant.
+const count = (schema: z.ZodNumber) =>
+  z.preprocess((value) => value || 1, z.coerce.number().pipe(schema));
 
-    const {
-      device_id,
-      accessory_bin_id,
-      quantity,
-      per_devices,
-      per_order,
-    } = body;
+const schema = z.object({
+  device_id: z.string().uuid(),
+  accessory_bin_id: z.string().uuid(),
+  quantity: count(z.number().positive().max(MAX_RULE_COUNT)),
+  per_devices: count(z.number().int().min(1).max(MAX_RULE_COUNT)),
+  // Once per order that contains this device model.
+  per_order: z.unknown().optional().transform((value) => value === true),
+});
 
-    if (!device_id || !accessory_bin_id) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: "device_id and accessory_bin_id required",
-        },
-        { status: 400 }
-      );
-    }
-
+// Inventory Setup > Automatic Accessory Rules: add or update a rule.
+export const POST = apiRoute(
+  { access: ["can_bins"], body: schema, failure: "Save template failed" },
+  async ({ body, db }) => {
     // Saving a rule that already exists for this model and accessory updates it.
-    const { data: existing, error: existingError } = await supabase
+    const { data: existing, error: existingError } = await db
       .from("device_accessory_templates")
       .select("id")
-      .eq("device_id", device_id)
-      .eq("accessory_bin_id", accessory_bin_id)
+      .eq("device_id", body.device_id)
+      .eq("accessory_bin_id", body.accessory_bin_id)
       .limit(1);
-
     if (existingError) throw existingError;
 
-    const { error } = await supabase
+    const { error } = await db
       .from("device_accessory_templates")
-      .upsert(
-        {
-          device_id,
-          accessory_bin_id,
-          quantity: Number(quantity || 1),
-          per_devices: Number(per_devices || 1),
-          // Once per order that contains this device model.
-          per_order: per_order === true,
-        },
-        {
-          onConflict: "device_id,accessory_bin_id",
-        }
-      );
-
+      .upsert(body, { onConflict: "device_id,accessory_bin_id" });
     if (error) throw error;
 
-    return NextResponse.json({ ok: true, updated: (existing || []).length > 0 });
-  } catch (e) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: hiddenErrorMessage(
-          "API /api/bins/templates/save failed:",
-          e,
-          "Save template failed"
-        ),
-      },
-      { status: 500 }
-    );
+    return { ok: true, updated: (existing || []).length > 0 };
   }
-}
+);

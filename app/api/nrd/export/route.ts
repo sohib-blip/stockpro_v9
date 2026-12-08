@@ -3,7 +3,7 @@ import { trySyncNrdForUser } from "@/lib/nrd-sync";
 import { createClient } from "@supabase/supabase-js";
 import { resolveApiUserEmail } from "@/lib/api-identity";
 import * as XLSX from "xlsx";
-import { errorMessage } from "@/lib/error-message";
+import { hiddenErrorMessage } from "@/lib/api-error";
 import { nrdMonthRange } from "@/lib/nrd-time";
 
 export const runtime = "nodejs";
@@ -166,7 +166,14 @@ export async function GET(req: Request) {
     });
   } catch (e) {
     return NextResponse.json(
-      { ok: false, error: errorMessage(e, "NRD export failed") },
+      {
+        ok: false,
+        error: hiddenErrorMessage(
+          "API /api/nrd/export failed:",
+          e,
+          "NRD export failed"
+        ),
+      },
       { status: 500 }
     );
   }

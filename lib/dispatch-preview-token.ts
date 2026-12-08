@@ -10,6 +10,10 @@ export type DispatchPreviewTokenPayload = {
   orders: DispatchOrder[];
 };
 
+// A preview the user must refresh: its message is meant for the screen,
+// unlike a missing secret or an unreadable token.
+export class DispatchPreviewError extends Error {}
+
 // Dedicated signing secret, different in each environment. There is no
 // fallback: without it, previews cannot be signed or checked.
 function secret() {
@@ -39,12 +43,12 @@ export function createDispatchPreviewToken(
 
 export function verifyDispatchPreviewToken(token: string) {
   const [encoded, signature, extra] = token.split(".");
-  if (!encoded || !signature || extra) throw new Error("Invalid dispatch preview");
+  if (!encoded || !signature || extra) throw new DispatchPreviewError("Invalid dispatch preview");
   const expected = createHmac("sha256", secret()).update(encoded).digest();
   const received = Buffer.from(signature, "base64url");
   if (received.length !== expected.length || !timingSafeEqual(received, expected)) {
     // Also reached by a preview signed before the signing secret changed.
-    throw new Error(
+    throw new DispatchPreviewError(
       "This dispatch preview is invalid or was made before an update. Refresh the preview before confirming."
     );
   }
@@ -60,7 +64,7 @@ export function verifyDispatchPreviewToken(token: string) {
     !Array.isArray(payload.orders) ||
     payload.orders.length === 0
   ) {
-    throw new Error("Dispatch preview has expired or is invalid");
+    throw new DispatchPreviewError("Dispatch preview has expired or is invalid");
   }
   return payload;
 }

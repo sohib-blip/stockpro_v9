@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import * as XLSX from "xlsx";
-import { errorMessage } from "@/lib/error-message";
+import { hiddenErrorMessage } from "@/lib/api-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -56,7 +56,14 @@ export async function GET() {
     });
   } catch (e) {
     return NextResponse.json(
-      { ok: false, error: errorMessage(e, "Export accessories failed") },
+      {
+        ok: false,
+        error: hiddenErrorMessage(
+          "API /api/accessories/export failed:",
+          e,
+          "Export accessories failed"
+        ),
+      },
       { status: 500 }
     );
   }

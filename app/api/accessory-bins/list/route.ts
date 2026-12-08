@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { hiddenErrorMessage } from "@/lib/api-error";
 import { createClient } from "@supabase/supabase-js";
 import { isMissingDispatchColumns } from "@/app/api/dispatch-planning/_server";
 
@@ -35,7 +36,14 @@ export async function GET(req: Request) {
   }
 
   if (error) {
-    return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+    return NextResponse.json({
+      ok: false,
+      error: hiddenErrorMessage(
+        "API /api/accessory-bins/list failed:",
+        error,
+        "Accessories could not be loaded"
+      ),
+    }, { status: 500 });
   }
 
   return NextResponse.json({ ok: true, rows: data || [] });

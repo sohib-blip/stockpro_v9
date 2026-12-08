@@ -12,14 +12,26 @@ import {
   saveSecurityAlertRecipient,
   securityAlertRecipientIds,
 } from "@/lib/security-alert-recipients";
-import {
-  errorMessage,
-  readAllPages,
-  rowsOrThrow,
-} from "@/lib/supabase/read-all-pages";
+import { hiddenErrorMessage } from "@/lib/api-error";
+import { readAllPages, rowsOrThrow } from "@/lib/supabase/read-all-pages";
 import { siteLink } from "@/lib/site-url";
 
 const roleSchema = z.enum(ROLE_VALUES);
+
+const LAST_ADMIN_MESSAGE = "The last administrator cannot be removed";
+
+// Supabase Auth messages are not shown as is: only the cases an admin can act
+// on get their own text, the rest is logged.
+function inviteErrorMessage(error: { code?: string } | null) {
+  if (error?.code === "email_exists") {
+    return "A user with this email address already exists";
+  }
+  if (error?.code === "over_email_send_rate_limit") {
+    return "Too many invitation emails were sent. Try again later.";
+  }
+  return hiddenErrorMessage("API /api/admin/users invite failed:", error, "Unable to invite user");
+}
+
 const permissionsSchema = z.record(z.string(), z.boolean()).default({});
 
 const updateSchema = z.object({
@@ -120,7 +132,14 @@ export async function GET(req: Request) {
     directory = await loadUserDirectory(supabase);
   } catch (error) {
     return NextResponse.json(
-      { ok: false, error: errorMessage(error, "Unable to load users") },
+      {
+        ok: false,
+        error: hiddenErrorMessage(
+          "API /api/admin/users failed:",
+          error,
+          "Unable to load users"
+        ),
+      },
       { status: 500 }
     );
   }
@@ -188,13 +207,19 @@ export async function PUT(req: Request) {
       permissions,
     });
   } catch (error) {
-    const message = errorMessage(error, "Unable to save access");
+    // Raised on purpose by save_user_access: safe and useful to show.
+    if ((error as { message?: unknown } | null)?.message === LAST_ADMIN_MESSAGE) {
+      return NextResponse.json(
+        { ok: false, error: LAST_ADMIN_MESSAGE },
+        { status: 409 }
+      );
+    }
     return NextResponse.json(
-      { ok: false, error: message },
       {
-        status:
-          message === "The last administrator cannot be removed" ? 409 : 500,
-      }
+        ok: false,
+        error: hiddenErrorMessage("API /api/admin/users failed:", error, "Unable to save access"),
+      },
+      { status: 500 }
     );
   }
 }
@@ -224,7 +249,7 @@ export async function POST(req: Request) {
 
   if (error || !data.user) {
     return NextResponse.json(
-      { ok: false, error: error?.message || "Unable to invite user" },
+      { ok: false, error: inviteErrorMessage(error) },
       { status: 400 }
     );
   }
@@ -243,7 +268,11 @@ export async function POST(req: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: errorMessage(saveError, "User invited but access could not be saved"),
+        error: hiddenErrorMessage(
+          "API /api/admin/users failed:",
+          saveError,
+          "User invited but access could not be saved"
+        ),
       },
       { status: 500 }
     );

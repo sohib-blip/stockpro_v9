@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { hiddenErrorMessage } from "@/lib/api-error";
 import { z } from "zod";
 import { authorizeApiRequest, supabaseService } from "@/lib/auth";
 
@@ -79,7 +80,14 @@ export async function GET(req: Request) {
     events.error || attempts.error || successful.error || failed.error || takeovers.error;
   if (error) {
     return NextResponse.json(
-      { ok: false, error: error.message || "Unable to load connection events" },
+      {
+        ok: false,
+        error: hiddenErrorMessage(
+          "API /api/admin/connections failed:",
+          error,
+          "Unable to load connection events"
+        ),
+      },
       { status: 500 }
     );
   }

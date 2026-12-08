@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import * as XLSX from "xlsx";
 import { loadSupplyOrdersWithItems } from "@/lib/supply-orders";
-import { errorMessage } from "@/lib/supabase/read-all-pages";
+import { hiddenErrorMessage } from "@/lib/api-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,7 +19,14 @@ export async function GET() {
     supplies = await loadSupplyOrdersWithItems(supabase);
   } catch (error) {
     return NextResponse.json(
-      { ok: false, error: errorMessage(error, "Supply export failed") },
+      {
+        ok: false,
+        error: hiddenErrorMessage(
+          "API /api/supply/export failed:",
+          error,
+          "Supply export failed"
+        ),
+      },
       { status: 500 }
     );
   }

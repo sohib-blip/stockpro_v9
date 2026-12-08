@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { syncNrdForReader } from "@/lib/nrd-sync";
 import { createClient } from "@supabase/supabase-js";
 import { resolveApiUserEmail } from "@/lib/api-identity";
-import { errorMessage } from "@/lib/error-message";
+import { hiddenErrorMessage } from "@/lib/api-error";
 import { nrdMonthRange } from "@/lib/nrd-time";
 
 export const runtime = "nodejs";
@@ -51,7 +51,7 @@ export async function GET(req: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: errorMessage(e, "History failed"),
+        error: hiddenErrorMessage("API /api/nrd/history failed:", e, "History failed"),
       },
       { status: 500 }
     );

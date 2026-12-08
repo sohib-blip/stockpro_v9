@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { getApiIdentity, resolveApiUserEmail } from "@/lib/api-identity";
 import { trySyncNrdForUser } from "@/lib/nrd-sync";
 import { brusselsMonth, isAfterNrdDayEnd } from "@/lib/nrd-time";
-import { errorMessage } from "@/lib/error-message";
+import { hiddenErrorMessage } from "@/lib/api-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -86,7 +86,7 @@ export async function POST(req: Request) {
     });
   } catch (e) {
     return NextResponse.json(
-      { ok: false, error: errorMessage(e, "Start NRD failed") },
+      { ok: false, error: hiddenErrorMessage("API /api/nrd/start failed:", e, "Start NRD failed") },
       { status: 500 }
     );
   }

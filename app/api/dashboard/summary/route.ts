@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { hiddenErrorMessage } from "@/lib/api-error";
 import { createClient } from "@supabase/supabase-js";
 import { mergeDashboardBinRows } from "@/lib/dashboard-bin-rows";
 import {
@@ -45,7 +46,14 @@ export async function GET() {
     accessoriesError ||
     packagingError;
   if (error) {
-    return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+    return NextResponse.json({
+      ok: false,
+      error: hiddenErrorMessage(
+        "API /api/dashboard/summary failed:",
+        error,
+        "Dashboard summary could not be loaded"
+      ),
+    }, { status: 500 });
   }
 
   const binsRows = mergeDashboardBinRows(activeBins ?? [], stockRows ?? []);

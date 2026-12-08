@@ -5,7 +5,7 @@ import {
   readInChunks,
   rowsOrThrow,
 } from "@/lib/supabase/read-all-pages";
-import { errorMessage } from "@/lib/error-message";
+import { hiddenErrorMessage } from "@/lib/api-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -84,7 +84,11 @@ export async function GET() {
     return new NextResponse(
       JSON.stringify({
         ok: false,
-        error: errorMessage(e, "Transfer history failed"),
+        error: hiddenErrorMessage(
+          "API /api/transfer/history failed:",
+          e,
+          "Transfer history failed"
+        ),
       }),
       {
         status: 500,

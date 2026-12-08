@@ -2,7 +2,7 @@ import { isDeviceId } from "@/lib/device-serials";
 import { NextResponse } from "next/server";
 import { PDFDocument, StandardFonts, type PDFFont } from "pdf-lib";
 import QRCode from "qrcode";
-import { errorMessage } from "@/lib/error-message";
+import { hiddenErrorMessage } from "@/lib/api-error";
 
 export const runtime = "nodejs";
 
@@ -121,7 +121,14 @@ export async function POST(req: Request) {
     });
   } catch (e) {
     return NextResponse.json(
-      { ok: false, error: errorMessage(e, "Generation failed") },
+      {
+        ok: false,
+        error: hiddenErrorMessage(
+          "API /api/labels/generate failed:",
+          e,
+          "Generation failed"
+        ),
+      },
       { status: 500 }
     );
   }

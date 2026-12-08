@@ -5,7 +5,7 @@ import {
   type AccessoryHistoryBin,
   type AccessoryMovementHistoryRow,
 } from "@/lib/accessory-history";
-import { errorMessage } from "@/lib/error-message";
+import { hiddenErrorMessage } from "@/lib/api-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -85,7 +85,14 @@ export async function GET() {
     );
   } catch (e) {
     return NextResponse.json(
-      { ok: false, error: errorMessage(e, "History failed") },
+      {
+        ok: false,
+        error: hiddenErrorMessage(
+          "API /api/accessories/outbound/history failed:",
+          e,
+          "History failed"
+        ),
+      },
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }

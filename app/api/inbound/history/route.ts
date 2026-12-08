@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { errorMessage } from "@/lib/error-message";
+import { hiddenErrorMessage } from "@/lib/api-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -68,7 +68,14 @@ export async function GET(req: Request) {
 
   } catch (e) {
     return NextResponse.json(
-      { ok: false, error: errorMessage(e, "History failed") },
+      {
+        ok: false,
+        error: hiddenErrorMessage(
+          "API /api/inbound/history failed:",
+          e,
+          "History failed"
+        ),
+      },
       { status: 500 }
     );
   }

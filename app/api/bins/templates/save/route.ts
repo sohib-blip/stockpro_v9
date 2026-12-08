@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { errorMessage } from "@/lib/error-message";
+import { hiddenErrorMessage } from "@/lib/api-error";
 
 export const runtime = "nodejs";
 
@@ -64,7 +64,11 @@ export async function POST(req: Request) {
     return NextResponse.json(
       {
         ok: false,
-        error: errorMessage(e, "Save template failed"),
+        error: hiddenErrorMessage(
+          "API /api/bins/templates/save failed:",
+          e,
+          "Save template failed"
+        ),
       },
       { status: 500 }
     );

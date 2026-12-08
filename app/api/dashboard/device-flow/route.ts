@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { hiddenErrorMessage } from "@/lib/api-error";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -17,7 +18,14 @@ export async function GET() {
     .order("device");
 
   if (error) {
-    return NextResponse.json({ ok: false, error: error.message });
+    return NextResponse.json({
+      ok: false,
+      error: hiddenErrorMessage(
+        "API /api/dashboard/device-flow failed:",
+        error,
+        "Device flow could not be loaded"
+      ),
+    });
   }
 
   return NextResponse.json({

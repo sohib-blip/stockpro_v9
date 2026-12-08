@@ -1,10 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import {
-  errorMessage,
-  readAllPages,
-  rowsOrThrow,
-} from "@/lib/supabase/read-all-pages";
+import { hiddenErrorMessage } from "@/lib/api-error";
+import { readAllPages, rowsOrThrow } from "@/lib/supabase/read-all-pages";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -74,7 +71,14 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: true, rule_counts: await loadRuleCounts() });
     } catch (error) {
       return NextResponse.json(
-        { ok: false, error: errorMessage(error, "Automatic accessory rules could not be loaded") },
+        {
+          ok: false,
+          error: hiddenErrorMessage(
+            "API /api/bins/templates/list failed:",
+            error,
+            "Automatic accessory rules could not be loaded"
+          ),
+        },
         { status: 500 }
       );
     }
@@ -85,7 +89,14 @@ export async function GET(req: Request) {
     loaded = await loadDeviceRules(deviceId);
   } catch (error) {
     return NextResponse.json(
-      { ok: false, error: errorMessage(error, "Automatic accessory rules could not be loaded") },
+      {
+        ok: false,
+        error: hiddenErrorMessage(
+          "API /api/bins/templates/list failed:",
+          error,
+          "Automatic accessory rules could not be loaded"
+        ),
+      },
       { status: 500 }
     );
   }

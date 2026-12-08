@@ -1,3 +1,5 @@
+import { hiddenErrorMessage } from "./api-error";
+
 export const ACCESSORY_CATEGORIES = [
   "Consumables",
   "Harness",
@@ -100,6 +102,6 @@ export function accessoryWriteError(error: unknown, name: string) {
 
   return {
     status: 500,
-    error: (error as { message?: string } | null)?.message || "Accessory could not be saved",
+    error: hiddenErrorMessage("ACCESSORY WRITE ERROR", error, "Accessory could not be saved"),
   };
 }

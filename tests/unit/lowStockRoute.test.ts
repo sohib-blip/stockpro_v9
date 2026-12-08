@@ -7,6 +7,7 @@ const { createClient } = vi.hoisted(() => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient,
 }));
+vi.mock("@/lib/api-error", async () => import("../../lib/api-error"));
 vi.mock("@/lib/cron/lowStockPolicy", async () =>
   import("../../lib/cron/lowStockPolicy")
 );

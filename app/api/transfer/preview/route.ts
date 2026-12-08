@@ -1,16 +1,5 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getApiIdentity } from "@/lib/api-identity";
-import { supabaseService } from "@/lib/auth";
-import {
-  PayloadTooLargeError,
-  readJsonBodyWithinLimit,
-} from "@/lib/security/request-budget";
-import {
-  acquireWorkloadLease,
-  releaseWorkloadLease,
-  workloadRejectionResponse,
-} from "@/lib/security/workload-budget";
+import { apiRoute } from "@/lib/api/route";
 
 export const runtime = "nodejs";
 
@@ -35,48 +24,24 @@ type TransferPreviewBox = {
   imei_count: number | string | null;
 };
 
-export async function POST(req: Request) {
-  let body: unknown;
-  try {
-    body = await readJsonBodyWithinLimit(req, MAX_TRANSFER_PREVIEW_BYTES);
-  } catch (error) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error:
-          error instanceof PayloadTooLargeError
-            ? "Transfer preview request is too large"
-            : "Invalid transfer preview request",
-      },
-      { status: error instanceof PayloadTooLargeError ? 413 : 400 }
-    );
-  }
-
-  const parsed = previewSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: `Select between 1 and ${MAX_PREVIEW_BOXES} valid boxes.`,
-      },
-      { status: 400 }
-    );
-  }
-
-  const boxCodes = Array.from(new Set(parsed.data.box_codes));
-  const identity = getApiIdentity(req);
-  const admission = await acquireWorkloadLease(req, "transferPreview", {
-    principal: identity.userId,
-  });
-  if (!admission.ok) return workloadRejectionResponse(admission);
-
-  try {
-    const { data, error } = await supabaseService().rpc(
+// Stock Transfers: check the boxes before they move.
+export const POST = apiRoute(
+  {
+    access: ["can_transfer"],
+    body: previewSchema,
+    maxBytes: MAX_TRANSFER_PREVIEW_BYTES,
+    invalid: `Select between 1 and ${MAX_PREVIEW_BOXES} valid boxes.`,
+    workload: "transferPreview",
+    failure: "Transfer preview failed",
+  },
+  async ({ body, db }) => {
+    const boxCodes = Array.from(new Set(body.box_codes));
+    const { data, error } = await db.rpc(
       "preview_box_transfer",
       {
         p_box_codes: boxCodes,
-        p_source_bin_id: parsed.data.source_bin_id,
-        p_target_floor: parsed.data.target_floor,
+        p_source_bin_id: body.source_bin_id,
+        p_target_floor: body.target_floor,
       }
     );
 
@@ -84,7 +49,7 @@ export async function POST(req: Request) {
     const boxes: TransferPreviewBox[] = data || [];
 
     if (boxes.length !== boxCodes.length) {
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           error: "One or more boxes were not found in the selected device.",
@@ -94,18 +59,18 @@ export async function POST(req: Request) {
     }
 
     for (const box of boxes) {
-      if (box.current_floor === parsed.data.target_floor) {
-        return NextResponse.json(
+      if (box.current_floor === body.target_floor) {
+        return Response.json(
           {
             ok: false,
-            error: `Box ${box.box_code} is already on floor ${parsed.data.target_floor}.`,
+            error: `Box ${box.box_code} is already on floor ${body.target_floor}.`,
           },
           { status: 400 }
         );
       }
 
       if (Number(box.imei_count || 0) === 0) {
-        return NextResponse.json(
+        return Response.json(
           { ok: false, error: `Box ${box.box_code} is empty.` },
           { status: 400 }
         );
@@ -119,7 +84,7 @@ export async function POST(req: Request) {
       imei_count: Number(box.imei_count || 0),
     }));
 
-    return NextResponse.json({
+    return Response.json({
       ok: true,
       preview: true,
       boxes: result,
@@ -128,15 +93,7 @@ export async function POST(req: Request) {
         (total, box) => total + box.imei_count,
         0
       ),
-      target_floor: parsed.data.target_floor,
+      target_floor: body.target_floor,
     });
-  } catch (error) {
-    console.error("TRANSFER PREVIEW ERROR", error);
-    return NextResponse.json(
-      { ok: false, error: "Transfer preview failed" },
-      { status: 500 }
-    );
-  } finally {
-    await releaseWorkloadLease(admission.leaseId);
   }
-}
+);

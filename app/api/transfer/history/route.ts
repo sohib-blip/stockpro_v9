@@ -1,32 +1,24 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { apiRoute } from "@/lib/api/route";
 import {
   readAllPages,
   readInChunks,
   rowsOrThrow,
 } from "@/lib/supabase/read-all-pages";
-import { hiddenErrorMessage } from "@/lib/api-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const SERVICE_ROLE = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-
-function sb() {
-  return createClient(SUPABASE_URL, SERVICE_ROLE, {
-    auth: { persistSession: false },
-  });
-}
-
-export async function GET() {
-  try {
-    const supabase = sb();
-
+// Stock Transfers: past transfers.
+export const GET = apiRoute(
+  {
+    access: ["can_transfer"],
+    failure: "Transfer history failed",
+  },
+  async ({ db }) => {
     // Include the destination floor in transfer history (every transfer).
     const data = await readAllPages((from, to) =>
-      supabase
+      db
         .from("movements")
         .select("created_at, actor, box_id, to_floor")
         .eq("type", "TRANSFER")
@@ -37,7 +29,7 @@ export async function GET() {
     );
 
     if (data.length === 0) {
-      return new NextResponse(
+      return new Response(
         JSON.stringify({ ok: true, rows: [] }),
         {
           headers: {
@@ -51,7 +43,7 @@ export async function GET() {
     const boxes = await readInChunks(
       data.map((d) => d.box_id).filter(Boolean),
       (ids) =>
-        supabase.from("boxes").select("id, box_code").in("id", ids).then(rowsOrThrow)
+        db.from("boxes").select("id, box_code").in("id", ids).then(rowsOrThrow)
     );
 
     const boxMap = new Map(
@@ -67,7 +59,7 @@ export async function GET() {
       },
     }));
 
-    return new NextResponse(
+    return new Response(
       JSON.stringify({
         ok: true,
         rows,
@@ -79,24 +71,5 @@ export async function GET() {
         },
       }
     );
-
-  } catch (e) {
-    return new NextResponse(
-      JSON.stringify({
-        ok: false,
-        error: hiddenErrorMessage(
-          "API /api/transfer/history failed:",
-          e,
-          "Transfer history failed"
-        ),
-      }),
-      {
-        status: 500,
-        headers: {
-          "Content-Type": "application/json",
-          "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
-        },
-      }
-    );
   }
-}
+);

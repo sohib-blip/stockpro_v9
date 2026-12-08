@@ -1,6 +1,5 @@
-import { NextResponse } from "next/server";
+import { apiRoute } from "@/lib/api/route";
 import * as XLSX from "xlsx";
-import { getApiIdentity } from "@/lib/api-identity";
 import { parseDispatchWorkbook } from "@/lib/dispatch-planning";
 import { loadDispatchCatalog } from "@/app/api/dispatch-planning/_server";
 import {
@@ -16,11 +15,6 @@ import {
   inspectXlsxZipEnvelope,
   measureWorkbookShape,
 } from "@/lib/security/xlsx-budget";
-import {
-  acquireWorkloadLease,
-  releaseWorkloadLease,
-  workloadRejectionResponse,
-} from "@/lib/security/workload-budget";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,16 +26,16 @@ const MAX_LINES = 10_000;
 const MAX_LABELS = 10_000;
 const MAX_DOCX_BYTES = 8 * 1024 * 1024;
 
-export async function POST(req: Request) {
-  const identity = getApiIdentity(req);
-  const admission = await acquireWorkloadLease(req, "dispatchLabels", {
-    principal: identity.userId,
-  });
-  if (!admission.ok) return workloadRejectionResponse(admission);
-
-  try {
+// Dispatch Planning: vehicle labels straight from an uploaded daily workbook.
+export const POST = apiRoute(
+  {
+    access: ["can_outbound"],
+    workload: "dispatchLabels",
+    failure: "Vehicle label generation failed.",
+  },
+  async ({ req }) => {
     if (!req.headers.get("content-type")?.includes("multipart/form-data")) {
-      return NextResponse.json(
+      return Response.json(
         { ok: false, error: "Upload the daily workbook as a file." },
         { status: 400 }
       );
@@ -51,7 +45,7 @@ export async function POST(req: Request) {
     const form = await requestWithBoundedBody(req, body).formData();
     const file = form.get("file");
     if (!file || typeof file === "string") {
-      return NextResponse.json(
+      return Response.json(
         { ok: false, error: "Select the daily vehicle order workbook." },
         { status: 400 }
       );
@@ -79,7 +73,7 @@ export async function POST(req: Request) {
     const labelResult = buildDispatchVehicleLabels(parsed.lines);
     const issues = [...parsed.issues, ...labelResult.issues];
     if (issues.length > 0) {
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           error:
@@ -90,7 +84,7 @@ export async function POST(req: Request) {
       );
     }
     if (labelResult.labels.length === 0) {
-      return NextResponse.json(
+      return Response.json(
         { ok: false, error: "No device vehicle registrations were found." },
         { status: 400 }
       );
@@ -106,7 +100,7 @@ export async function POST(req: Request) {
       throw new PayloadTooLargeError("Generated label Word document is too large.");
     }
 
-    return new NextResponse(new Uint8Array(docx), {
+    return new Response(new Uint8Array(docx), {
       headers: {
         "Content-Type":
           "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -116,19 +110,5 @@ export async function POST(req: Request) {
         "X-StockPro-Label-Count": String(labelResult.labels.length),
       },
     });
-  } catch (error) {
-    if (error instanceof PayloadTooLargeError) {
-      return NextResponse.json(
-        { ok: false, error: error.message },
-        { status: 413 }
-      );
-    }
-    console.error("DISPATCH VEHICLE LABELS ERROR", error);
-    return NextResponse.json(
-      { ok: false, error: "Vehicle label generation failed." },
-      { status: 500 }
-    );
-  } finally {
-    await releaseWorkloadLease(admission.leaseId);
   }
-}
+);

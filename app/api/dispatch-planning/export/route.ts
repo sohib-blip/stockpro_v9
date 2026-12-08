@@ -1,7 +1,6 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
+import { apiRoute } from "@/lib/api/route";
 import * as XLSX from "xlsx";
-import { supabaseService } from "@/lib/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -44,26 +43,23 @@ type StoredPackageUsage = {
   stockAfter?: unknown;
 };
 
-export async function GET(req: Request) {
-  try {
-    const parsed = z.string().uuid().safeParse(
-      new URL(req.url).searchParams.get("id")
-    );
-    if (!parsed.success) {
-      return NextResponse.json(
-        { ok: false, error: "Invalid dispatch batch." },
-        { status: 400 }
-      );
-    }
-
-    const { data: batch, error } = await supabaseService()
+// Dispatch Planning > History: one confirmed batch as a workbook.
+export const GET = apiRoute(
+  {
+    access: ["can_outbound"],
+    query: z.object({ id: z.string().uuid() }),
+    invalid: "Invalid dispatch batch.",
+    failure: "Dispatch batch export failed.",
+  },
+  async ({ query, db }) => {
+    const { data: batch, error } = await db
       .from("dispatch_batches")
       .select("*")
-      .eq("id", parsed.data)
+      .eq("id", query.id)
       .maybeSingle();
     if (error) throw error;
     if (!batch) {
-      return NextResponse.json(
+      return Response.json(
         { ok: false, error: "Dispatch batch not found." },
         { status: 404 }
       );
@@ -128,7 +124,7 @@ export async function GET(req: Request) {
       .replace(/\.xlsx?$/i, "")
       .replace(/[^a-z0-9_-]+/gi, "-")}.xlsx`;
 
-    return new NextResponse(buffer, {
+    return new Response(buffer, {
       headers: {
         "Content-Type":
           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -136,11 +132,5 @@ export async function GET(req: Request) {
         "Cache-Control": "no-store",
       },
     });
-  } catch (error) {
-    console.error("DISPATCH EXPORT ERROR", error);
-    return NextResponse.json(
-      { ok: false, error: "Dispatch batch export failed." },
-      { status: 500 }
-    );
   }
-}
+);

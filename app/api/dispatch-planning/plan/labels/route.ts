@@ -1,17 +1,10 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getApiIdentity } from "@/lib/api-identity";
-import { supabaseService } from "@/lib/auth";
+import { apiRoute } from "@/lib/api/route";
 import {
   dispatchLabelsForAssignee,
   vehicleLabelsFilename,
 } from "@/lib/dispatch-assignments";
 import { createDispatchVehicleLabelsDocx } from "@/lib/dispatch-vehicle-labels";
-import {
-  acquireWorkloadLease,
-  releaseWorkloadLease,
-  workloadRejectionResponse,
-} from "@/lib/security/workload-budget";
 import {
   loadDispatchPlanAssignments,
   loadDispatchPlanById,
@@ -26,42 +19,38 @@ const MAX_DOCX_BYTES = 8 * 1024 * 1024;
 // Word vehicle registration labels (L4731 sheet) for the orders assigned to
 // one person, by default the signed-in person, or for every order of the
 // planning with scope=all.
-export async function GET(req: Request) {
-  const identity = getApiIdentity(req);
-  const admission = await acquireWorkloadLease(req, "dispatchLabels", {
-    principal: identity.userId,
-  });
-  if (!admission.ok) return workloadRejectionResponse(admission);
+// No assignee means the signed-in user's own orders.
+const labelsQuerySchema = z.object({
+  plan_id: z.string().uuid(),
+  scope: z.string().optional(),
+  assignee_id: z.preprocess((value) => value || undefined, z.string().uuid().optional()),
+});
 
-  try {
-    const params = new URL(req.url).searchParams;
-    const planId = z.string().uuid().safeParse(params.get("plan_id"));
-    const allOrders = params.get("scope") === "all";
-    const assignee = params.get("assignee_id");
-    const assigneeId = assignee
-      ? z.string().uuid().safeParse(assignee)
-      : ({ success: true, data: identity.userId } as const);
-    if (!planId.success || !assigneeId.success) {
-      return NextResponse.json(
-        { ok: false, error: "Invalid vehicle label request." },
-        { status: 400 }
-      );
-    }
-
-    const service = supabaseService();
-    const plan = await loadDispatchPlanById(service, planId.data);
+// Dispatch Planning: vehicle labels of the orders assigned to someone (or all).
+export const GET = apiRoute(
+  {
+    access: ["can_outbound"],
+    query: labelsQuerySchema,
+    invalid: "Invalid vehicle label request.",
+    workload: "dispatchLabels",
+    failure: "Vehicle label generation failed.",
+  },
+  async ({ query, identity, db }) => {
+    const allOrders = query.scope === "all";
+    const assigneeId = query.assignee_id ?? identity.userId;
+    const plan = await loadDispatchPlanById(db, query.plan_id);
     if (!plan || plan.status === "REPLACED") {
-      return NextResponse.json(
+      return Response.json(
         { ok: false, error: "This dispatch planning no longer exists." },
         { status: 404 }
       );
     }
-    const assignments = await loadDispatchPlanAssignments(service, plan.id);
+    const assignments = await loadDispatchPlanAssignments(db, plan.id);
     const labels = allOrders
       ? plan.labels || []
-      : dispatchLabelsForAssignee(plan.labels || [], assignments, assigneeId.data);
+      : dispatchLabelsForAssignee(plan.labels || [], assignments, assigneeId);
     if (labels.length === 0) {
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           error: allOrders
@@ -76,19 +65,19 @@ export async function GET(req: Request) {
       labels.map((label, index) => ({ ...label, sheet: "", row: index + 1 }))
     );
     if (docx.length > MAX_DOCX_BYTES) {
-      return NextResponse.json(
+      return Response.json(
         { ok: false, error: "Generated label Word document is too large." },
         { status: 413 }
       );
     }
     const email =
-      assignments.find((assignment) => assignment.assigneeId === assigneeId.data)
+      assignments.find((assignment) => assignment.assigneeId === assigneeId)
         ?.assigneeEmail || identity.email;
     const filename = allOrders
       ? "vehicle-registration-labels-L4731.docx"
       : vehicleLabelsFilename(email);
 
-    return new NextResponse(new Uint8Array(docx), {
+    return new Response(new Uint8Array(docx), {
       headers: {
         "Content-Type":
           "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -97,13 +86,5 @@ export async function GET(req: Request) {
         "X-StockPro-Label-Count": String(labels.length),
       },
     });
-  } catch (error) {
-    console.error("DISPATCH ASSIGNEE LABELS ERROR", error);
-    return NextResponse.json(
-      { ok: false, error: "Vehicle label generation failed." },
-      { status: 500 }
-    );
-  } finally {
-    await releaseWorkloadLease(admission.leaseId);
   }
-}
+);

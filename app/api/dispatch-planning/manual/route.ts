@@ -1,8 +1,6 @@
 import { createHash } from "node:crypto";
-import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getApiIdentity } from "@/lib/api-identity";
-import { supabaseService } from "@/lib/auth";
+import { apiRoute } from "@/lib/api/route";
 import {
   manualOutboundName,
   planManualPackagingOutbound,
@@ -37,17 +35,15 @@ const schema = z.object({
 
 // Manual packaging outbound: previewed and confirmed like a daily dispatch
 // (same history, undo and packaging rules) with one pseudo-order.
-export async function POST(req: Request) {
-  try {
-    const parsed = schema.safeParse(await req.json().catch(() => null));
-    if (!parsed.success) {
-      return NextResponse.json(
-        { ok: false, error: "Invalid manual packaging outbound." },
-        { status: 400 }
-      );
-    }
-
-    const { operation_id: operationId, preview, reference, comment, lines } = parsed.data;
+export const POST = apiRoute(
+  {
+    access: ["can_outbound"],
+    body: schema,
+    invalid: "Invalid manual packaging outbound.",
+    failure: "Manual packaging outbound failed.",
+  },
+  async ({ body, identity, db }) => {
+    const { operation_id: operationId, preview, reference, comment, lines } = body;
     const [packages, packagingRules] = await Promise.all([
       loadDispatchPackagingOptions(),
       loadDispatchPackagingRules(),
@@ -56,7 +52,7 @@ export async function POST(req: Request) {
     const plan = planManualPackagingOutbound(orderId, lines, packages, packagingRules);
 
     if (preview || plan.blockers.length > 0) {
-      return NextResponse.json(
+      return Response.json(
         {
           ok: plan.blockers.length === 0,
           preview: true,
@@ -70,8 +66,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const identity = getApiIdentity(req);
-    const { data, error } = await supabaseService().rpc("confirm_dispatch_batch", {
+    const { data, error } = await db.rpc("confirm_dispatch_batch", {
       p_operation_id: operationId,
       p_actor_id: identity.userId,
       p_actor: identity.email,
@@ -85,7 +80,7 @@ export async function POST(req: Request) {
     });
 
     if (error) {
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           error: inventoryCommandErrorMessage(error, "Manual packaging outbound failed."),
@@ -93,12 +88,6 @@ export async function POST(req: Request) {
         { status: inventoryCommandErrorStatus(error) }
       );
     }
-    return NextResponse.json(data);
-  } catch (error) {
-    console.error("MANUAL PACKAGING OUTBOUND ERROR", error);
-    return NextResponse.json(
-      { ok: false, error: "Manual packaging outbound failed." },
-      { status: 500 }
-    );
+    return Response.json(data);
   }
-}
+);

@@ -152,12 +152,12 @@ describe("operational helper behavior", () => {
     });
   });
 
-  it("accepts only a valid first proxy IP and bounds decoded location headers", () => {
+  it("accepts only a valid proxy IP and bounds decoded location headers", () => {
     const metadata = connectionMetadata(
       new Request("https://stockpro.test/api/auth/login", {
         headers: {
-          "x-vercel-forwarded-for": "203.0.113.7, 10.0.0.1",
-          "x-forwarded-for": "198.51.100.1",
+          "x-vercel-forwarded-for": "198.51.100.1",
+          "x-forwarded-for": "10.0.0.1, 203.0.113.7",
           "x-vercel-ip-country": "be",
           "x-vercel-ip-country-region": "Brussels Capital",
           "x-vercel-ip-city": "Bruxelles%20Ville",
@@ -180,7 +180,7 @@ describe("operational helper behavior", () => {
     const invalid = connectionMetadata(
       new Request("https://stockpro.test/api/auth/login", {
         headers: {
-          "x-forwarded-for": "not-an-ip, 203.0.113.8",
+          "x-forwarded-for": "203.0.113.8, not-an-ip",
           "x-vercel-ip-country": "belgium",
           "x-vercel-ip-city": "%E0%A4%A",
         },

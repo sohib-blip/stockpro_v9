@@ -1417,6 +1417,7 @@ const FR: Record<string, string> = {
   "Unable to invite user": "Impossible d’inviter l’utilisateur",
   "Unable to save access": "Impossible d’enregistrer les accès",
   "User invited but access could not be saved": "Utilisateur invité, mais ses accès n’ont pas pu être enregistrés",
+  "You can only use your own account here.": "Vous ne pouvez utiliser que votre propre compte ici.",
 };
 
 const NL: Record<string, string> = {
@@ -2826,6 +2827,7 @@ const NL: Record<string, string> = {
   "Unable to invite user": "De gebruiker kon niet worden uitgenodigd",
   "Unable to save access": "De toegang kon niet worden opgeslagen",
   "User invited but access could not be saved": "Gebruiker uitgenodigd, maar de toegang kon niet worden opgeslagen",
+  "You can only use your own account here.": "U kunt hier alleen uw eigen account gebruiken.",
 };
 
 const DICTIONARIES: Record<Exclude<Locale, "en">, Record<string, string>> = {

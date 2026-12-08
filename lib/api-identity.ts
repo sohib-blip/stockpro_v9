@@ -1,3 +1,5 @@
+import { NextResponse } from "next/server";
+
 export type ApiIdentity = {
   userId: string;
   email: string;
@@ -16,15 +18,25 @@ export function getApiIdentity(req: Request): ApiIdentity {
   return { userId, email, role };
 }
 
-export function resolveApiUserEmail(
+// Per-user routes (NRD) only ever act on the signed-in account. Nobody,
+// administrators included, can pass another email: a different
+// `requestedEmail` returns null and the route answers foreignEmailResponse().
+export function ownApiUserEmail(
   req: Request,
-  requestedEmail?: string | null
-) {
-  const identity = getApiIdentity(req);
+  requestedEmail?: unknown
+): string | null {
+  const { email } = getApiIdentity(req);
+  if (requestedEmail === undefined || requestedEmail === null) return email;
+  if (typeof requestedEmail !== "string") return null;
 
-  if (identity.role === "admin" && requestedEmail?.trim()) {
-    return requestedEmail.trim();
-  }
+  const requested = requestedEmail.trim().toLowerCase();
+  if (requested && requested !== email.toLowerCase()) return null;
+  return email;
+}
 
-  return identity.email;
+export function foreignEmailResponse() {
+  return NextResponse.json(
+    { ok: false, error: "You can only use your own account here." },
+    { status: 403 }
+  );
 }

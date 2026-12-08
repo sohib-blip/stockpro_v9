@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
-import { isIP } from "node:net";
 import { NextResponse } from "next/server";
 import { supabaseService } from "../auth";
+import { clientQuotaKey } from "./client-ip";
 
 type WorkloadPolicy = {
   routeClass: string;
@@ -119,6 +119,13 @@ export const WORKLOAD_POLICIES = {
 
 export type WorkloadName = keyof typeof WORKLOAD_POLICIES;
 
+// Sign-in quota principal: the email together with the client source, so
+// the login principalLimit applies per email + address and sourceLimit per
+// address. Hashed like every other key before it leaves the server.
+export function loginQuotaPrincipal(email: string, source: string) {
+  return `${email} from ${source}`;
+}
+
 type WorkloadIdentity = {
   principal?: string | null;
   source?: string | null;
@@ -135,15 +142,6 @@ export type WorkloadAdmission =
       reason: "rate_limited" | "concurrency_limited" | "budget_unavailable";
       retryAfterSeconds: number;
     };
-
-function trustedSource(req: Request) {
-  const raw =
-    req.headers.get("x-vercel-forwarded-for") ||
-    req.headers.get("x-forwarded-for") ||
-    req.headers.get("x-real-ip");
-  const candidate = raw?.split(",")[0]?.trim() || "";
-  return isIP(candidate) ? candidate : "unknown";
-}
 
 // Dedicated HMAC secret for quota keys, different in each environment. There
 // is no fallback: without it, admission answers 503 (see acquireWorkloadLease).
@@ -181,7 +179,7 @@ export async function acquireWorkloadLease(
     identity.principal ||
     req.headers.get("x-stockpro-user-id") ||
     "anonymous";
-  const source = identity.source || trustedSource(req);
+  const source = identity.source || clientQuotaKey(req);
 
   try {
     const { data, error } = await supabaseService().rpc(

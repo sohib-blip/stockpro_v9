@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { resolveApiUserEmail } from "@/lib/api-identity";
+import { foreignEmailResponse, ownApiUserEmail } from "@/lib/api-identity";
 import { syncNrdForReader } from "@/lib/nrd-sync";
 import {
   nrdAutoStopAt,
@@ -44,10 +44,8 @@ export async function GET(req: Request) {
     const supabase = sb();
 
     const url = new URL(req.url);
-    const userEmail = resolveApiUserEmail(
-      req,
-      url.searchParams.get("user_email")
-    );
+    const userEmail = ownApiUserEmail(req, url.searchParams.get("user_email"));
+    if (!userEmail) return foreignEmailResponse();
 
     const now = new Date();
     const synced = await syncNrdForReader(supabase, userEmail, now);

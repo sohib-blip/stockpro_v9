@@ -198,7 +198,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
       if (document.visibilityState === "hidden") return;
       try {
         const res = await apiFetch(
-          `/api/nrd/current?user_email=${encodeURIComponent(email!)}&t=${Date.now()}`,
+          `/api/nrd/current?t=${Date.now()}`,
           { cache: "no-store" }
         );
         const json = await res.json();

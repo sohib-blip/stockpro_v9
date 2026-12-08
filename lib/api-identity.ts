@@ -1,34 +1,16 @@
 import { NextResponse } from "next/server";
 
+// Who acts, as handed to route helpers (lib/api/route.ts gives a superset).
 export type ApiIdentity = {
   userId: string;
   email: string;
   role: string;
 };
 
-export function getApiIdentity(req: Request): ApiIdentity {
-  const userId = req.headers.get("x-stockpro-user-id")?.trim() ?? "";
-  const email = req.headers.get("x-stockpro-user-email")?.trim() ?? "";
-  const role = req.headers.get("x-stockpro-user-role")?.trim() ?? "";
-
-  if (!userId || !email) {
-    throw new Error("Authenticated API identity is missing");
-  }
-
-  return { userId, email, role };
-}
-
-// Per-user routes (NRD) only ever act on the signed-in account. Nobody,
-// administrators included, can pass another email: a different
-// `requestedEmail` returns null and the route answers foreignEmailResponse().
-export function ownApiUserEmail(
-  req: Request,
-  requestedEmail?: unknown
-): string | null {
-  return ownUserEmail(getApiIdentity(req).email, requestedEmail);
-}
-
-// Same rule from the signed identity of an apiRoute (lib/api/route.ts).
+// Per-user routes (NRD) only ever act on the signed-in account (`email`, from
+// the signed identity of lib/api/route.ts). Nobody, administrators included,
+// can pass another email: a different `requestedEmail` returns null and the
+// route answers foreignEmailResponse().
 export function ownUserEmail(email: string, requestedEmail?: unknown): string | null {
   if (requestedEmail === undefined || requestedEmail === null) return email;
   if (typeof requestedEmail !== "string") return null;

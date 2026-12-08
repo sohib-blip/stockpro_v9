@@ -6,16 +6,6 @@ import type { ApiRoute } from "../../lib/api/route";
 
 vi.mock("@/lib/auth", () => ({ supabaseService: vi.fn() }));
 
-// Routes that do not go through apiRoute yet (lib/api/route.ts). Each
-// migration PR removes its routes from this list; it may only shrink.
-const NOT_YET_MIGRATED = [
-  "auth/connection-event",
-  "auth/login",
-  "auth/session",
-  "cron/low-stock",
-  "cron/nrd",
-];
-
 const API_ROOT = join(process.cwd(), "app", "api");
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
@@ -35,12 +25,9 @@ const files = routeFiles(API_ROOT);
 const migrated = files.filter((file) => readFileSync(file, "utf8").includes("apiRoute("));
 
 describe("API route envelope", () => {
-  it("lists exactly the routes that do not use apiRoute yet", () => {
-    const pending = files
-      .filter((file) => !migrated.includes(file))
-      .map(routeName)
-      .sort();
-    expect(pending).toEqual([...NOT_YET_MIGRATED].sort());
+  it("puts every API route through apiRoute (lib/api/route.ts)", () => {
+    expect(files.length).toBeGreaterThan(90);
+    expect(files.filter((file) => !migrated.includes(file)).map(routeName)).toEqual([]);
   });
 
   it.each(migrated.map((file) => [routeName(file), file]))(
@@ -50,9 +37,16 @@ describe("API route envelope", () => {
       const handlers = METHODS.filter((method) => routeModule[method]);
       expect(handlers.length).toBeGreaterThan(0);
       for (const method of handlers) {
-        expect(routeModule[method]?.access, `${method} /api/${name}`).toEqual(
-          permissionsForApi(`/api/${name}`, method)
-        );
+        const access = routeModule[method]?.access;
+        const policy = permissionsForApi(`/api/${name}`, method);
+        // Only the routes the proxy lets through on purpose (no policy) may be
+        // "public" (own credential check) or "cron" (CRON_SECRET).
+        if (access === "public" || access === "cron") {
+          expect(policy, `${method} /api/${name}`).toBeNull();
+          expect(name.startsWith(access === "cron" ? "cron/" : "auth/"), name).toBe(true);
+        } else {
+          expect(access, `${method} /api/${name}`).toEqual(policy);
+        }
       }
     }
   );

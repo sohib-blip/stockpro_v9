@@ -9,9 +9,6 @@ vi.mock("@/lib/auth", () => ({ supabaseService: vi.fn() }));
 // Routes that do not go through apiRoute yet (lib/api/route.ts). Each
 // migration PR removes its routes from this list; it may only shrink.
 const NOT_YET_MIGRATED = [
-  "admin/connections",
-  "admin/security-updates",
-  "admin/users",
   "auth/connection-event",
   "auth/login",
   "auth/session",

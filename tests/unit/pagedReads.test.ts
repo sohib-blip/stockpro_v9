@@ -137,21 +137,12 @@ vi.mock("@/lib/supply-orders", () => import("../../lib/supply-orders"));
 vi.mock("@/lib/returns", () => import("../../lib/returns"));
 vi.mock("@/lib/access-control", () => import("../../lib/access-control"));
 vi.mock("@/lib/site-url", () => import("../../lib/site-url"));
-vi.mock("@/lib/auth", () => ({
-  supabaseService: () => client,
-  authorizeApiRequest: async () => ({
-    ok: true,
-    user: { id: "admin-user", email: "admin@stockpro.test" },
-  }),
-}));
+vi.mock("@/lib/auth", () => ({ supabaseService: () => client }));
 vi.mock("@/lib/security-alert-recipients", () => ({
   securityAlertRecipientIds: async () => new Set<string>(),
   saveSecurityAlertRecipient: async () => undefined,
 }));
 vi.mock("@/lib/nrd-sync", () => ({ trySyncNrdForEveryone: async () => undefined }));
-vi.mock("@/lib/api-identity", () => ({
-  getApiIdentity: () => ({ email: "admin@stockpro.test" }),
-}));
 vi.mock("qrcode", () => ({
   default: {
     toDataURL: async (text: string) => {

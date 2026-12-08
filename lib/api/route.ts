@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { z } from "zod";
 import { hasPermission, type PermissionKey } from "../access-control";
 import { supabaseService } from "../auth";
+import { isCronRequestAuthorized } from "../cron/lowStockPolicy";
 import {
   PayloadTooLargeError,
   readBodyWithinLimit,
@@ -19,11 +20,20 @@ import { readSignedIdentity, type SignedIdentity } from "./identity-signature";
 // (IMEIs, workbook rows) raise it with `maxBytes`.
 export const DEFAULT_MAX_BODY_BYTES = 64 * 1024;
 
-type ApiRouteOptions<Body, Query> = {
-  // Permissions that open this route: any one of them, or the admin role.
-  // Must equal the proxy policy for the path (lib/access-control.ts); a test
-  // checks every route against it.
-  access: readonly PermissionKey[];
+// Permissions that open a route: any one of them, or the admin role. Must
+// equal the proxy policy for the path (lib/access-control.ts); a test checks
+// every route against it. Two routes kinds have no signed identity, because
+// the proxy lets them through on purpose: "public" (sign-in and session
+// takeover, which check credentials or the bearer token themselves) and
+// "cron" (scheduled jobs, authenticated here with CRON_SECRET).
+export type ApiAccess = readonly PermissionKey[] | "public" | "cron";
+
+type IdentityFor<Access extends ApiAccess> = Access extends readonly PermissionKey[]
+  ? SignedIdentity
+  : null;
+
+type ApiRouteOptions<Access extends ApiAccess, Body, Query> = {
+  access: Access;
   // JSON body schema. The body is read with a size limit (413 above it) and
   // refused with 400 when it does not match.
   body?: z.ZodType<Body>;
@@ -38,27 +48,29 @@ type ApiRouteOptions<Body, Query> = {
   // Error classes the handler throws for bad input (an unreadable workbook,
   // a missing file): answered 400 with their own message.
   inputErrors?: ReadonlyArray<abstract new (...args: never[]) => Error>;
-  // Optional rate and concurrency budget (lib/security/workload-budget.ts).
-  workload?: WorkloadName;
+  // Optional rate and concurrency budget (lib/security/workload-budget.ts),
+  // counted per signed user: routes with a permission list only.
+  workload?: Access extends readonly PermissionKey[] ? WorkloadName : never;
   // Neutral message sent to the browser for an unexpected failure; the error
   // itself goes to the server log only.
   failure: string;
 };
 
-export type ApiRouteContext<Body, Query> = {
+export type ApiRouteContext<Access extends ApiAccess, Body, Query> = {
   req: Request;
-  identity: SignedIdentity;
+  identity: IdentityFor<Access>;
+  // Created on first use.
   db: SupabaseClient;
   body: Body;
   query: Query;
 };
 
-type ApiRouteHandler<Body, Query> = (
-  context: ApiRouteContext<Body, Query>
+type ApiRouteHandler<Access extends ApiAccess, Body, Query> = (
+  context: ApiRouteContext<Access, Body, Query>
 ) => Promise<Response | object> | Response | object;
 
 export type ApiRoute = ((req: Request) => Promise<Response>) & {
-  access: readonly PermissionKey[];
+  access: ApiAccess;
 };
 
 export function apiFailure(status: number, error: string) {
@@ -88,32 +100,53 @@ async function readJson(req: Request, maxBytes: number) {
 // database client, bounded and validated input, optional workload budget and
 // neutral errors. The proxy still runs first; this repeats its decision from
 // the signed headers without another database round trip.
-export function apiRoute<Body = undefined, Query = undefined>(
-  options: ApiRouteOptions<Body, Query>,
-  handler: ApiRouteHandler<Body, Query>
+export function apiRoute<
+  const Access extends ApiAccess,
+  Body = undefined,
+  Query = undefined,
+>(
+  options: ApiRouteOptions<Access, Body, Query>,
+  handler: ApiRouteHandler<Access, Body, Query>
 ): ApiRoute {
-  if (options.access.length === 0) {
+  const access: ApiAccess = options.access;
+  if (typeof access !== "string" && access.length === 0) {
     throw new Error("apiRoute needs at least one permission");
+  }
+
+  // Signed identity and permission, CRON_SECRET, or nothing for public routes.
+  function admit(req: Request, pathname: string) {
+    if (access === "public") return { ok: true as const, identity: null };
+    if (access === "cron") {
+      return isCronRequestAuthorized(req.headers.get("authorization"), process.env.CRON_SECRET)
+        ? { ok: true as const, identity: null }
+        : { ok: false as const, response: apiFailure(401, "Unauthorized") };
+    }
+    const signed = readSignedIdentity(req);
+    if (!signed.ok) {
+      if (signed.reason === "unavailable") {
+        console.error(`API ${req.method} ${pathname}: identity signing key is missing`);
+        return { ok: false as const, response: apiFailure(503, "Unable to verify permissions") };
+      }
+      return { ok: false as const, response: apiFailure(401, "Authentication required") };
+    }
+    if (!hasPermission(signed.identity.access, access)) {
+      return {
+        ok: false as const,
+        response: apiFailure(
+          403,
+          signed.identity.access.role ? "Insufficient permissions" : "No role assigned"
+        ),
+      };
+    }
+    return { ok: true as const, identity: signed.identity };
   }
 
   const route = async (req: Request): Promise<Response> => {
     const pathname = new URL(req.url).pathname;
 
-    const signed = readSignedIdentity(req);
-    if (!signed.ok) {
-      if (signed.reason === "unavailable") {
-        console.error(`API ${req.method} ${pathname}: identity signing key is missing`);
-        return apiFailure(503, "Unable to verify permissions");
-      }
-      return apiFailure(401, "Authentication required");
-    }
-    const { identity } = signed;
-    if (!hasPermission(identity.access, options.access)) {
-      return apiFailure(
-        403,
-        identity.access.role ? "Insufficient permissions" : "No role assigned"
-      );
-    }
+    const admission = admit(req, pathname);
+    if (!admission.ok) return admission.response;
+    const identity = admission.identity as IdentityFor<Access>;
 
     let leaseId: string | null = null;
     try {
@@ -147,18 +180,22 @@ export function apiRoute<Body = undefined, Query = undefined>(
         body = parsed.data;
       }
 
-      if (options.workload) {
-        const admission = await acquireWorkloadLease(req, options.workload, {
-          principal: identity.userId,
+      if (options.workload && admission.identity) {
+        const lease = await acquireWorkloadLease(req, options.workload, {
+          principal: admission.identity.userId,
         });
-        if (!admission.ok) return workloadRejectionResponse(admission);
-        leaseId = admission.leaseId;
+        if (!lease.ok) return workloadRejectionResponse(lease);
+        leaseId = lease.leaseId;
       }
 
+      let db: SupabaseClient | null = null;
       const result = await handler({
         req,
         identity,
-        db: supabaseService(),
+        get db() {
+          db ??= supabaseService();
+          return db;
+        },
         body,
         query,
       });
@@ -178,5 +215,5 @@ export function apiRoute<Body = undefined, Query = undefined>(
     }
   };
 
-  return Object.assign(route, { access: options.access });
+  return Object.assign(route, { access });
 }

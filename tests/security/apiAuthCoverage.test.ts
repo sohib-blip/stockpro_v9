@@ -48,8 +48,11 @@ describe("API authentication coverage", () => {
     );
 
     expect(permissionsForApi("/api/cron/low-stock", "GET")).toBeNull();
-    expect(cron).toContain("isCronRequestAuthorized");
-    expect(cron).toContain("CRON_SECRET");
+    // apiRoute checks CRON_SECRET for `access: "cron"` (tests/unit/apiRoute.test.ts).
+    expect(cron).toContain('access: "cron"');
+    const envelope = readFileSync(join(process.cwd(), "lib", "api", "route.ts"), "utf8");
+    expect(envelope).toContain("isCronRequestAuthorized");
+    expect(envelope).toContain("CRON_SECRET");
 
     const login = readFileSync(
       join(API_ROOT, "auth", "login", "route.ts"),

@@ -6,10 +6,6 @@ import {
   normalizePermissions,
   PermissionKey,
 } from "./access-control";
-import {
-  AuthorizationCapability,
-  permissionsForCapability,
-} from "./security/capabilities";
 import { sessionIdFromAccessToken } from "./security/app-session";
 
 export function supabaseAnon() {
@@ -199,11 +195,4 @@ export async function endAppSession(userId: string, sessionId: string) {
   });
   if (error) throw error;
   return data === true;
-}
-
-export function authorizeCapabilityRequest(
-  req: Request,
-  capability: AuthorizationCapability
-) {
-  return authorizeApiRequest(req, permissionsForCapability(capability));
 }

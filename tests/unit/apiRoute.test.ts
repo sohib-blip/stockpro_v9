@@ -339,6 +339,52 @@ describe("apiRoute", () => {
     expect(release).not.toHaveBeenCalled();
   });
 
+  it("checks CRON_SECRET for scheduled jobs, without a signed identity", async () => {
+    vi.stubEnv("CRON_SECRET", "cron-test-secret");
+    const handler = vi.fn(async ({ identity }: { identity: unknown }) => ({ ok: true, identity }));
+    const GET = apiRoute({ access: "cron", failure: "Job failed" }, handler);
+    const call = (authorization?: string) =>
+      GET(
+        new Request("https://stockpro.test/api/cron/x", {
+          headers: authorization ? { authorization } : {},
+        })
+      );
+    expect(await result(await call())).toEqual({
+      status: 401,
+      json: { ok: false, error: "Unauthorized" },
+    });
+    expect((await call("Bearer wrong")).status).toBe(401);
+    // Signed user headers do not open a scheduled job either.
+    expect((await GET(signedRequest("/api/cron/x", { role: "admin" }))).status).toBe(401);
+    expect(handler).not.toHaveBeenCalled();
+    expect(await result(await call("Bearer cron-test-secret"))).toEqual({
+      status: 200,
+      json: { ok: true, identity: null },
+    });
+    vi.stubEnv("CRON_SECRET", "");
+    expect((await call("Bearer ")).status).toBe(401);
+  });
+
+  it("lets public routes check credentials themselves, with bounded input", async () => {
+    const handler = vi.fn(async () => ({ ok: true }));
+    const POST = apiRoute(
+      { access: "public", body: z.object({ email: z.string() }), maxBytes: 64, failure: "Sign-in failed" },
+      handler
+    );
+    const post = (body: string) =>
+      POST(new Request("https://stockpro.test/api/auth/x", { method: "POST", body }));
+    expect((await post(JSON.stringify({ email: "a@b.test" }))).status).toBe(200);
+    expect((await post(JSON.stringify({ email: "x".repeat(100) }))).status).toBe(413);
+    expect((await post("{")).status).toBe(400);
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it("creates the database client only when the handler uses it", async () => {
+    const POST = apiRoute({ access: ["can_bins"], failure: "x" }, async () => ({ ok: true }));
+    await POST(signedRequest("/api/x", { method: "POST" }));
+    expect(serviceClient).not.toHaveBeenCalled();
+  });
+
   it("needs at least one permission", () => {
     expect(() => apiRoute({ access: [], failure: "x" }, async () => ({}))).toThrow();
   });

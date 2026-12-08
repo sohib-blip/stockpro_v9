@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { getApiIdentity, ownApiUserEmail, ownUserEmail } from "../../lib/api-identity";
+import { ownUserEmail } from "../../lib/api-identity";
 import { signedRequest, TEST_SERVICE_ROLE_KEY } from "./support/signed-request";
 
 // The fake client has no methods: any query would throw and answer 500.
@@ -18,42 +18,27 @@ vi.mock("@/lib/nrd-sync", () => ({
 
 const NRD_ROUTES = ["start", "stop", "current", "history", "stats", "export"];
 
-function request(role: string, email = "operator@example.com", init: RequestInit = {}, url = "https://stockpro.test/api/nrd/current") {
-  return new Request(url, {
-    ...init,
-    headers: {
-      "content-type": "application/json",
-      "x-stockpro-user-id": "00000000-0000-4000-8000-000000000001",
-      "x-stockpro-user-email": email,
-      "x-stockpro-user-role": role,
-    },
-  });
-}
-
 describe("authenticated API identity", () => {
-  it("uses the trusted identity injected by the proxy", () => {
-    expect(getApiIdentity(request("operator"))).toEqual({
-      userId: "00000000-0000-4000-8000-000000000001",
-      email: "operator@example.com",
-      role: "operator",
-    });
-  });
-
   it("returns the signed-in email when none or the same one is passed", () => {
-    expect(ownApiUserEmail(request("operator"))).toBe("operator@example.com");
-    expect(ownApiUserEmail(request("operator"), null)).toBe("operator@example.com");
-    expect(ownApiUserEmail(request("operator"), "")).toBe("operator@example.com");
-    expect(ownApiUserEmail(request("operator"), " Operator@Example.com ")).toBe(
+    expect(ownUserEmail("operator@example.com")).toBe("operator@example.com");
+    expect(ownUserEmail("operator@example.com", null)).toBe("operator@example.com");
+    expect(ownUserEmail("operator@example.com", "")).toBe("operator@example.com");
+    expect(ownUserEmail("operator@example.com", " Operator@Example.com ")).toBe(
       "operator@example.com"
     );
   });
 
   it("refuses another email, for administrators too", () => {
-    expect(ownApiUserEmail(request("operator"), "other@example.com")).toBeNull();
-    expect(ownApiUserEmail(request("admin"), "other@example.com")).toBeNull();
-    expect(ownApiUserEmail(request("admin"), ["other@example.com"])).toBeNull();
+    expect(ownUserEmail("operator@example.com", "other@example.com")).toBeNull();
     expect(ownUserEmail("admin@example.com", "other@example.com")).toBeNull();
-    expect(ownUserEmail("admin@example.com", " ADMIN@example.com")).toBe("admin@example.com");
+    expect(ownUserEmail("admin@example.com", ["other@example.com"])).toBeNull();
+  });
+
+  it("no longer reads unsigned identity headers anywhere", () => {
+    const identity = readFileSync(join(process.cwd(), "lib/api-identity.ts"), "utf8");
+    expect(identity).not.toContain("x-stockpro-user");
+    const budget = readFileSync(join(process.cwd(), "lib/security/workload-budget.ts"), "utf8");
+    expect(budget).not.toContain("x-stockpro-user");
   });
 
   it("is the only way the NRD routes pick whose data they use", () => {

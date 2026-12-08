@@ -51,7 +51,8 @@ describe("workload protection boundaries", () => {
     "admits %s before its expensive transition",
     (routePath, expensiveTransition) => {
       const source = read(routePath);
-      if (source.includes("apiRoute(")) {
+      // Sign-in counts attempts per email + address itself (lease in the handler).
+      if (source.includes("apiRoute(") && !source.includes("await acquireWorkloadLease")) {
         // The envelope takes the lease before it runs the handler and always
         // releases it (tests/unit/apiRoute.test.ts); the route only names it.
         expect(source).toMatch(/workload: "\w+"/);

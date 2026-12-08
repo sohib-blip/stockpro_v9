@@ -175,10 +175,9 @@ export async function acquireWorkloadLease(
     };
   }
 
-  const principal =
-    identity.principal ||
-    req.headers.get("x-stockpro-user-id") ||
-    "anonymous";
+  // Callers name the principal: the signed user (lib/api/route.ts) or the
+  // email + address of a sign-in. Never an unsigned request header.
+  const principal = identity.principal || "anonymous";
   const source = identity.source || clientQuotaKey(req);
 
   try {

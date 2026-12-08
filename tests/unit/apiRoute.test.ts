@@ -270,6 +270,28 @@ describe("apiRoute", () => {
     expect(log).toHaveBeenCalled();
   });
 
+  it("answers the route's input errors with 400 and size errors with their 413 message", async () => {
+    class UnreadableWorkbook extends Error {}
+    const { PayloadTooLargeError } = await import("../../lib/security/request-budget");
+    const POST = apiRoute(
+      { access: ["can_bins"], inputErrors: [UnreadableWorkbook], failure: "Upload failed" },
+      vi.fn(async ({ req }: { req: Request }) => {
+        if (new URL(req.url).searchParams.has("big")) {
+          throw new PayloadTooLargeError("Workbook exceeds the file-size limit");
+        }
+        throw new UnreadableWorkbook("No file uploaded");
+      })
+    );
+    expect(await result(await POST(signedRequest("/api/x", { method: "POST" })))).toEqual({
+      status: 400,
+      json: { ok: false, error: "No file uploaded" },
+    });
+    expect(await result(await POST(signedRequest("/api/x?big=1", { method: "POST" })))).toEqual({
+      status: 413,
+      json: { ok: false, error: "Workbook exceeds the file-size limit" },
+    });
+  });
+
   it("passes a Response from the handler through unchanged", async () => {
     const { POST } = route(
       vi.fn(async () => Response.json({ ok: false, error: "Gone" }, { status: 409 }))

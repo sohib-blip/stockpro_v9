@@ -10,7 +10,9 @@ describe("accessory outbound history route", () => {
     );
 
     expect(route).toContain('.from("accessory_movements")');
-    expect(route).toContain('cache: "no-store"');
+    // Read on every request (never prerendered) and never cached by the browser.
+    expect(route).toContain('export const dynamic = "force-dynamic"');
+    expect(route).toContain('"Cache-Control": "no-store"');
     expect(route).toContain('.select("*")');
     expect(route).toContain("movement.actor || movement.performed_by || null");
     expect(route).not.toContain(

@@ -15,14 +15,13 @@ function apiFiles(dir: string): string[] {
 
 // Messages read from a thrown value on purpose: each one is checked to be a
 // business error (file too large, invalid workbook, refreshed preview) or is
-// only parsed, never returned.
+// only parsed, never returned. Routes on apiRoute declare such errors with
+// `inputErrors` instead (lib/api/route.ts answers their message).
 const ALLOWED_MESSAGE_READS: Record<string, number> = {
-  "app/api/accessories/outbound/excel/route.ts": 1,
   "app/api/dispatch-planning/confirm/route.ts": 1,
   "app/api/dispatch-planning/preview/route.ts": 1,
   "app/api/dispatch-planning/vehicle-labels/route.ts": 1,
   "app/api/inbound/confirm/route.ts": 1,
-  "app/api/outbound/eod-preview/route.ts": 2,
 };
 
 describe("hiddenErrorMessage", () => {

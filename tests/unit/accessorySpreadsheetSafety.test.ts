@@ -41,6 +41,7 @@ describe("accessory End-of-Day spreadsheet safety", () => {
     expect(route).toContain("readBodyWithinLimit");
     expect(route).toContain("inspectXlsxZipEnvelope");
     expect(route).toContain("measureWorkbookShape");
-    expect(route).toContain("releaseWorkloadLease");
+    // apiRoute takes the lease before the handler reads the upload and always releases it.
+    expect(route).toContain('workload: "outboundPreview"');
   });
 });

@@ -1,7 +1,5 @@
 import { deviceIdsInText } from "@/lib/device-serials";
-import { NextResponse } from "next/server";
 import * as XLSX from "xlsx";
-import { getApiIdentity } from "@/lib/api-identity";
 import { supabaseService } from "@/lib/auth";
 import {
   EndOfDayParseResult,
@@ -14,14 +12,10 @@ import {
   requestWithBoundedBody,
 } from "@/lib/security/request-budget";
 import {
-  acquireWorkloadLease,
-  releaseWorkloadLease,
-  workloadRejectionResponse,
-} from "@/lib/security/workload-budget";
-import {
   inspectXlsxZipEnvelope,
   measureWorkbookShape,
 } from "@/lib/security/xlsx-budget";
+import { apiRoute } from "@/lib/api/route";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -169,14 +163,15 @@ async function extractJsonValues(req: Request) {
   return Array.isArray(body?.imeis) ? body.imeis : [];
 }
 
-export async function POST(req: Request) {
-  const identity = getApiIdentity(req);
-  const admission = await acquireWorkloadLease(req, "outboundPreview", {
-    principal: identity.userId,
-  });
-  if (!admission.ok) return workloadRejectionResponse(admission);
-
-  try {
+// Device Outbound: preview the IMEIs of an End-of-Day report or a typed list.
+export const POST = apiRoute(
+  {
+    access: ["can_outbound"],
+    workload: "outboundPreview",
+    inputErrors: [InvalidPreviewError, SyntaxError],
+    failure: "Preview failed",
+  },
+  async ({ req, db }) => {
     const isMultipart = req.headers
       .get("content-type")
       ?.includes("multipart/form-data");
@@ -212,7 +207,7 @@ export async function POST(req: Request) {
     }
 
     if (cleaned.length === 0) {
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           error:
@@ -256,11 +251,10 @@ export async function POST(req: Request) {
       : Array.from(counter.entries())
           .filter(([, count]) => count > 1)
           .map(([imei, count]) => ({ imei, count }));
-    const supabase = supabaseService();
     const stockRows: StockRow[] = [];
 
     for (const chunk of chunkArray(uniqueImeis, LOOKUP_BATCH_SIZE)) {
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from("stock_export_view")
         .select("item_id, imei, box_id, box_code, floor, device")
         .in("imei", chunk);
@@ -276,7 +270,7 @@ export async function POST(req: Request) {
     let outRows: LatestOutboundRow[] = [];
 
     if (missingImeis.length > 0) {
-      const { data, error } = await supabase.rpc(
+      const { data, error } = await db.rpc(
         "get_latest_outbound_movements",
         { p_imeis: missingImeis }
       );
@@ -345,7 +339,7 @@ export async function POST(req: Request) {
       .map((row) => row.box_id)
       .filter((boxId): boxId is string => Boolean(boxId));
     if (boxIds.length > 0) {
-      const { data, error } = await supabase.rpc(
+      const { data, error } = await db.rpc(
         "get_outbound_box_stock_counts",
         { p_box_ids: boxIds }
       );
@@ -372,7 +366,7 @@ export async function POST(req: Request) {
       already_out.length > 0 ||
       unknown_imeis.length > 0;
 
-    return NextResponse.json(
+    return Response.json(
       {
         ok: !hasErrors,
         error: hasErrors
@@ -397,22 +391,5 @@ export async function POST(req: Request) {
       },
       { status: hasErrors ? 400 : 200 }
     );
-  } catch (error) {
-    const tooLarge = error instanceof PayloadTooLargeError;
-    const invalid = error instanceof InvalidPreviewError || error instanceof SyntaxError;
-    console.error("OUTBOUND PREVIEW ERROR", error);
-    return NextResponse.json(
-      {
-        ok: false,
-        error: tooLarge
-          ? error.message
-          : invalid && error instanceof Error
-            ? error.message
-            : "Preview failed",
-      },
-      { status: tooLarge ? 413 : invalid ? 400 : 500 }
-    );
-  } finally {
-    await releaseWorkloadLease(admission.leaseId);
   }
-}
+);

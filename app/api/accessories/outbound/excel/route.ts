@@ -1,7 +1,4 @@
-import { NextResponse } from "next/server";
 import * as XLSX from "xlsx";
-import { getApiIdentity } from "@/lib/api-identity";
-import { supabaseService } from "@/lib/auth";
 import {
   buildAccessoryEndOfDayPreview,
   DeviceAccessoryTemplate,
@@ -25,14 +22,10 @@ import {
   requestWithBoundedBody,
 } from "@/lib/security/request-budget";
 import {
-  acquireWorkloadLease,
-  releaseWorkloadLease,
-  workloadRejectionResponse,
-} from "@/lib/security/workload-budget";
-import {
   inspectXlsxZipEnvelope,
   measureWorkbookShape,
 } from "@/lib/security/xlsx-budget";
+import { apiRoute } from "@/lib/api/route";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -93,14 +86,15 @@ async function readReport(req: Request) {
   };
 }
 
-export async function POST(req: Request) {
-  const identity = getApiIdentity(req);
-  const admission = await acquireWorkloadLease(req, "outboundPreview", {
-    principal: identity.userId,
-  });
-  if (!admission.ok) return workloadRejectionResponse(admission);
-
-  try {
+// Accessory Outbound > End-of-Day report: preview, then deduct the accessories.
+export const POST = apiRoute(
+  {
+    access: ["can_accessories"],
+    workload: "outboundPreview",
+    inputErrors: [InvalidAccessoryReportError, SyntaxError],
+    failure: "Spreadsheet outbound failed",
+  },
+  async ({ req, identity, db }) => {
     const { form, buffer, fileName, workbook } = await readReport(req);
     const preview = String(form.get("preview") || "") === "1";
     const shipmentRef = String(form.get("shipment_ref") || "");
@@ -115,17 +109,16 @@ export async function POST(req: Request) {
       endOfDayReportContentLines(workbook)
     );
     const legacyFileOperationId = accessoryReportOperationId(buffer);
-    const supabase = supabaseService();
 
     if (shipmentRef.length > 500 || comment.length > 1000) {
-      return NextResponse.json(
+      return Response.json(
         { ok: false, error: "Invalid accessory outbound request" },
         { status: 400 }
       );
     }
 
     if (!preview && requestedOperationId !== operationId) {
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           error: "The spreadsheet changed after preview. Preview it again before confirming.",
@@ -134,7 +127,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const { data: existingReceipts, error: receiptError } = await supabase
+    const { data: existingReceipts, error: receiptError } = await db
       .from("inventory_command_receipts")
       .select("operation_id")
       .in("operation_id", [operationId, legacyFileOperationId])
@@ -142,7 +135,7 @@ export async function POST(req: Request) {
     if (receiptError) throw receiptError;
 
     if ((existingReceipts || []).length > 0) {
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           duplicate_report: true,
@@ -153,7 +146,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const { data: accessoryBins, error: accessoryError } = await supabase
+    const { data: accessoryBins, error: accessoryError } = await db
       .from("accessory_bins")
       .select("id, name, current_stock")
       .eq("active", true);
@@ -167,7 +160,7 @@ export async function POST(req: Request) {
     const imeis = Array.from(new Set(report.devices.map((device) => device.imei)));
     const stockItems: EndOfDayStockItem[] = [];
     for (const chunk of chunkArray(imeis, LOOKUP_BATCH_SIZE)) {
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from("items")
         .select("imei, device_id")
         .in("imei", chunk);
@@ -184,7 +177,7 @@ export async function POST(req: Request) {
     );
     const templates: DeviceAccessoryTemplate[] = [];
     for (const chunk of chunkArray(deviceIds, LOOKUP_BATCH_SIZE)) {
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from("device_accessory_templates")
         .select("device_id, accessory_bin_id, quantity, per_devices, per_order")
         .in("device_id", chunk);
@@ -200,7 +193,7 @@ export async function POST(req: Request) {
     });
 
     if (calculation.issues.length > 0) {
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           error: calculation.issues[0].message,
@@ -213,7 +206,7 @@ export async function POST(req: Request) {
     }
 
     if (preview) {
-      return NextResponse.json({
+      return Response.json({
         ok: true,
         preview: true,
         operation_id: operationId,
@@ -224,7 +217,7 @@ export async function POST(req: Request) {
       });
     }
 
-    const { data, error: commandError } = await supabase.rpc(
+    const { data, error: commandError } = await db.rpc(
       "confirm_accessory_outbound",
       {
         p_operation_id: operationId,
@@ -242,7 +235,7 @@ export async function POST(req: Request) {
 
     if (commandError) {
       console.error("EXCEL ACCESSORY COMMAND ERROR", commandError);
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           error: inventoryCommandErrorMessage(
@@ -254,23 +247,6 @@ export async function POST(req: Request) {
       );
     }
 
-    return NextResponse.json(data);
-  } catch (error) {
-    const tooLarge = error instanceof PayloadTooLargeError;
-    const invalid =
-      error instanceof InvalidAccessoryReportError || error instanceof SyntaxError;
-    console.error("EXCEL ACCESSORY OUTBOUND ERROR", error);
-    return NextResponse.json(
-      {
-        ok: false,
-        error:
-          error instanceof Error && (tooLarge || invalid)
-            ? error.message
-            : "Spreadsheet outbound failed",
-      },
-      { status: tooLarge ? 413 : invalid ? 400 : 500 }
-    );
-  } finally {
-    await releaseWorkloadLease(admission.leaseId);
+    return Response.json(data);
   }
-}
+);

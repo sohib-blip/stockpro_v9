@@ -1,19 +1,9 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import { hiddenErrorMessage } from "@/lib/api-error";
+import { z } from "zod";
+import { apiRoute } from "@/lib/api/route";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const SERVICE_ROLE = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-
-function sb() {
-  return createClient(SUPABASE_URL, SERVICE_ROLE, {
-    auth: { persistSession: false },
-  });
-}
 
 // Columns read from movements (type OUT) and bins.
 type OutboundMovementRow = {
@@ -42,13 +32,22 @@ type OutboundHistoryGroup = {
   devicesSet: Set<string>;
 };
 
-export async function GET(req: Request) {
-  try {
-    const supabase = sb();
+// Empty or missing page means the first one.
+const querySchema = z.object({
+  page: z.preprocess(
+    (value) => value || undefined,
+    z.coerce.number().int().min(1).max(100_000).default(1)
+  ),
+});
 
-    const url = new URL(req.url);
-    const page = Number(url.searchParams.get("page") || 1);
-
+// Device Outbound: past outbounds, 50 per page.
+export const GET = apiRoute(
+  {
+    access: ["can_outbound"],
+    query: querySchema,
+    failure: "History failed",
+  },
+  async ({ query: { page }, db }) => {
     const limit = 50;
     const offset = (page - 1) * limit;
 
@@ -57,7 +56,7 @@ export async function GET(req: Request) {
     const pageSize = 1000;
 
     while (true) {
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from("movements")
         .select(`
           movement_id,
@@ -91,7 +90,7 @@ export async function GET(req: Request) {
     let binsData: BinRow[] = [];
 
     if (deviceIds.length > 0) {
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from("bins")
         .select("id, name")
         .in("id", deviceIds);
@@ -159,22 +158,10 @@ export async function GET(req: Request) {
 
     const rows = allRows.slice(offset, offset + limit);
 
-    return NextResponse.json({
+    return Response.json({
       ok: true,
       rows,
       page,
     });
-  } catch (e) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: hiddenErrorMessage(
-          "API /api/outbound/history failed:",
-          e,
-          "History failed"
-        ),
-      },
-      { status: 500 }
-    );
   }
-}
+);

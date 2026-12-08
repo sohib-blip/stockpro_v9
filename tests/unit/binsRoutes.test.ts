@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { permissionsForApi } from "../../lib/access-control";
 import { capabilityForApiRequest } from "../../lib/security/capabilities";
+import { signedRequest, TEST_SERVICE_ROLE_KEY } from "./support/signed-request";
 
 type Filters = Record<string, unknown>;
 type Call = { table: string; op: string; filters: Filters; payload?: unknown };
@@ -84,16 +85,17 @@ function withDatabase(db: FakeDatabase) {
 }
 
 function post(path: string, body: unknown) {
-  return new Request(`https://stockpro.test${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: typeof body === "string" ? body : JSON.stringify(body),
-  });
+  return signedRequest(path, { method: "POST", body: body ?? "null" });
 }
 
 const BIN_ID = "6f9619ff-8b86-4d11-b42d-00c04fc964ff";
 
+beforeEach(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", TEST_SERVICE_ROLE_KEY);
+});
+
 afterEach(() => {
+  vi.unstubAllEnvs();
   serviceClient.mockReset();
   vi.restoreAllMocks();
 });

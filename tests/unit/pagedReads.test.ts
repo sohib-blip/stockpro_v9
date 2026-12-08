@@ -6,6 +6,7 @@ import {
   readInChunks,
   rowsOrThrow,
 } from "../../lib/supabase/read-all-pages";
+import { signedRequest, TEST_SERVICE_ROLE_KEY } from "./support/signed-request";
 
 // A fake Supabase client that behaves like PostgREST where it matters here:
 // every response stops at `cap` rows (max_rows), and rows that tie on the
@@ -439,14 +440,16 @@ describe("routes past the 1,000-row cap", () => {
     };
 
     const { GET } = await import("../../app/api/bins/templates/list/route");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", TEST_SERVICE_ROLE_KEY);
     const counts = await (
-      await GET(new Request("http://localhost/api/bins/templates/list"))
+      await GET(signedRequest("/api/bins/templates/list"))
     ).json();
     expect(counts.rule_counts).toEqual({ "device-1": 1500, "device-2": 1000 });
 
     const detail = await (
-      await GET(new Request("http://localhost/api/bins/templates/list?device_id=device-1"))
+      await GET(signedRequest("/api/bins/templates/list?device_id=device-1"))
     ).json();
+    vi.unstubAllEnvs();
     expect(detail.ok).toBe(true);
     expect(new Set(detail.templates.map((t: Row) => t.id)).size).toBe(1500);
     expect(detail.templates[0].accessory_bins.name).toBe("Cable");

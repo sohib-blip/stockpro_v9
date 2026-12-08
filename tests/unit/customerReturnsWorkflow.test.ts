@@ -354,7 +354,7 @@ describe("complete customer return workflow", () => {
     expect(groupedHistoryMigration).toContain("group by rr.operation_key");
     expect(groupedHistoryMigration).toContain("count(*)::bigint as item_count");
     expect(groupedHistoryMigration).toContain("matching.imei");
-    expect(historyRoute).toContain('searchParams.get("operation_id")');
+    expect(historyRoute).toContain("operation_id: z.string().optional()");
     expect(historyRoute).toContain('.eq("operation_id", operationId)');
     expect(page).toContain("One auditable row per return operation");
     expect(page).toContain('role="dialog"');

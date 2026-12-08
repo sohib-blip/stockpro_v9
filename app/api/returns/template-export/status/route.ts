@@ -1,27 +1,22 @@
-import { NextResponse } from "next/server";
-import { supabaseService } from "@/lib/auth";
+import { apiRoute } from "@/lib/api/route";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export async function GET() {
-  try {
-    const { count, error } = await supabaseService()
+// Customer Returns: how many returns wait for the customer template.
+export const GET = apiRoute(
+  { access: ["can_returns"], failure: "Return export status failed" },
+  async ({ db }) => {
+    const { count, error } = await db
       .from("return_records")
       .select("id", { count: "exact", head: true })
       .is("template_exported_at", null);
     if (error) throw error;
 
-    return NextResponse.json(
+    return Response.json(
       { ok: true, pending: Number(count || 0) },
       { headers: { "Cache-Control": "no-store" } }
     );
-  } catch (error) {
-    console.error("RETURN TEMPLATE EXPORT STATUS ERROR", error);
-    return NextResponse.json(
-      { ok: false, error: "Return export status failed" },
-      { status: 500 }
-    );
   }
-}
+);

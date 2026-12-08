@@ -1,23 +1,12 @@
-import { NextResponse } from "next/server";
+import { apiRoute } from "@/lib/api/route";
 import { trySyncNrdForEveryone } from "@/lib/nrd-sync";
-import { createClient } from "@supabase/supabase-js";
 import * as XLSX from "xlsx";
-import { getApiIdentity } from "@/lib/api-identity";
 import { readAllPages, rowsOrThrow } from "@/lib/supabase/read-all-pages";
-import { hiddenErrorMessage } from "@/lib/api-error";
 import { nrdMonthRange } from "@/lib/nrd-time";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  {
-    auth: { persistSession: false },
-  }
-);
 
 function formatDate(value: string) {
   return new Date(value).toLocaleDateString("en-GB", {
@@ -56,20 +45,24 @@ type NrdLogRow = {
   duration_minutes: number | null;
 };
 
-export async function GET(req: Request) {
-  try {
+// NRD (admin): every user's month as a workbook.
+export const GET = apiRoute(
+  {
+    access: ["can_admin"],
+    failure: "Global NRD export failed",
+  },
+  async ({ req, identity, db }) => {
     const url = new URL(req.url);
-    const identity = getApiIdentity(req);
     const userEmail = identity.email;
     const periodMonth = url.searchParams.get("period_month");
 
     const range = nrdMonthRange(periodMonth);
     // Forgotten tasks end at 17:00 and scheduled tasks are recorded first.
-    await trySyncNrdForEveryone(supabase);
+    await trySyncNrdForEveryone(db);
 
     // Read every finished task of the month, page by page.
     const rows = await readAllPages<NrdLogRow>((from, to) =>
-      supabase
+      db
         .from("nrd_time_logs")
         .select("*")
         .not("ended_at", "is", null)
@@ -185,7 +178,7 @@ export async function GET(req: Request) {
       bookType: "xlsx",
     });
 
-    return new NextResponse(buffer, {
+    return new Response(buffer, {
       headers: {
         "Content-Type":
           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -193,17 +186,5 @@ export async function GET(req: Request) {
         "Cache-Control": "no-store",
       },
     });
-  } catch (e) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: hiddenErrorMessage(
-          "API /api/nrd/export-global failed:",
-          e,
-          "Global NRD export failed"
-        ),
-      },
-      { status: 500 }
-    );
   }
-}
+);

@@ -349,9 +349,11 @@ describe("routes past the 1,000-row cap", () => {
     };
 
     const { GET } = await import("../../app/api/nrd/export-global/route");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", TEST_SERVICE_ROLE_KEY);
     const response = await GET(
-      new Request("http://localhost/api/nrd/export-global?period_month=2026-10")
+      signedRequest("/api/nrd/export-global?period_month=2026-10", { role: "admin" })
     );
+    vi.unstubAllEnvs();
     expect(response.status).toBe(200);
     const body = await response.arrayBuffer();
     const summary = sheetRows(body, "Summary Global");

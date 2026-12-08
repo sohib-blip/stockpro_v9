@@ -1,6 +1,6 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import { foreignEmailResponse, ownApiUserEmail } from "@/lib/api-identity";
+import { apiRoute } from "@/lib/api/route";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { foreignEmailResponse, ownUserEmail } from "@/lib/api-identity";
 import { syncNrdForReader } from "@/lib/nrd-sync";
 import {
   nrdAutoStopAt,
@@ -8,24 +8,14 @@ import {
   scheduleOccurrence,
   type NrdSchedule,
 } from "@/lib/nrd-time";
-import { hiddenErrorMessage } from "@/lib/api-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const SERVICE_ROLE = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-
-function sb() {
-  return createClient(SUPABASE_URL, SERVICE_ROLE, {
-    auth: { persistSession: false },
-  });
-}
-
 // End of the time slot of a task started by a schedule.
 async function scheduledEnd(
-  supabase: ReturnType<typeof sb>,
+  supabase: SupabaseClient,
   active: { schedule_id?: string | null; schedule_date?: string | null }
 ) {
   if (!active.schedule_id || !active.schedule_date) return null;
@@ -39,19 +29,22 @@ async function scheduledEnd(
     : null;
 }
 
-export async function GET(req: Request) {
-  try {
-    const supabase = sb();
-
+// NRD: the signed-in user's running task.
+export const GET = apiRoute(
+  {
+    access: ["can_nrd"],
+    failure: "Current NRD failed",
+  },
+  async ({ req, identity, db }) => {
     const url = new URL(req.url);
-    const userEmail = ownApiUserEmail(req, url.searchParams.get("user_email"));
+    const userEmail = ownUserEmail(identity.email, url.searchParams.get("user_email"));
     if (!userEmail) return foreignEmailResponse();
 
     const now = new Date();
-    const synced = await syncNrdForReader(supabase, userEmail, now);
+    const synced = await syncNrdForReader(db, userEmail, now);
 
     async function readActive() {
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from("nrd_time_logs")
         .select("*")
         .eq("user_email", userEmail)
@@ -60,7 +53,7 @@ export async function GET(req: Request) {
         .limit(1);
       if (error) throw error;
       const row = data?.[0] || null;
-      return row ? { ...row, scheduled_end: await scheduledEnd(supabase, row) } : null;
+      return row ? { ...row, scheduled_end: await scheduledEnd(db, row) } : null;
     }
 
     let active = await readActive();
@@ -75,27 +68,15 @@ export async function GET(req: Request) {
           active.scheduled_end ? new Date(active.scheduled_end) : null
         ).at.getTime()
     ) {
-      await syncNrdForReader(supabase, userEmail, now, { force: true });
+      await syncNrdForReader(db, userEmail, now, { force: true });
       active = await readActive();
     }
 
-    return NextResponse.json({
+    return Response.json({
       ok: true,
       active,
       // Every task stops at this time today (17:00 Belgian time).
       day_end: nrdAutoStopAt(now).toISOString(),
     });
-  } catch (e) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: hiddenErrorMessage(
-          "API /api/nrd/current failed:",
-          e,
-          "Current NRD failed"
-        ),
-      },
-      { status: 500 }
-    );
   }
-}
+);

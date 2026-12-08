@@ -1,42 +1,38 @@
-import { NextResponse } from "next/server";
-import { hiddenErrorMessage } from "@/lib/api-error";
-import { createClient } from "@supabase/supabase-js";
-import { foreignEmailResponse, ownApiUserEmail } from "@/lib/api-identity";
+import { z } from "zod";
+import { apiRoute } from "@/lib/api/route";
+import { foreignEmailResponse, ownUserEmail } from "@/lib/api-identity";
 import { trySyncNrdForUser } from "@/lib/nrd-sync";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const SERVICE_ROLE = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+// user_email may only name the signed-in account (403 otherwise).
+const stopSchema = z.object({
+  user_email: z.unknown().optional(),
+  ended_at: z.string().max(100).nullish(),
+});
 
-function sb() {
-  return createClient(SUPABASE_URL, SERVICE_ROLE, {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-    },
-  });
-}
-
-export async function POST(req: Request) {
-  try {
-    const supabase = sb();
-
-    const body = await req.json();
-
+// NRD: stop the signed-in user's running task.
+export const POST = apiRoute(
+  {
+    access: ["can_nrd"],
+    body: stopSchema,
+    maxBytes: 8 * 1024,
+    failure: "Stop NRD failed",
+  },
+  async ({ body, identity, db }) => {
     const { user_email: requestedEmail, ended_at } = body;
-    const userEmail = ownApiUserEmail(req, requestedEmail);
+    const userEmail = ownUserEmail(identity.email, requestedEmail);
     if (!userEmail) return foreignEmailResponse();
 
     // A task already stopped at 17:00 or at its scheduled end is no longer active.
-    await trySyncNrdForUser(supabase, userEmail);
+    await trySyncNrdForUser(db, userEmail);
 
     /*
      * Recherche du NRD actuellement actif.
      */
-    const { data: active, error: activeError } = await supabase
+    const { data: active, error: activeError } = await db
       .from("nrd_time_logs")
       .select("*")
       .eq("user_email", userEmail)
@@ -51,7 +47,7 @@ export async function POST(req: Request) {
     }
 
     if (!active) {
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           error: "No active NRD found",
@@ -70,7 +66,7 @@ export async function POST(req: Request) {
       : new Date();
 
     if (Number.isNaN(selectedEndDate.getTime())) {
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           error: "Invalid end date",
@@ -83,7 +79,7 @@ export async function POST(req: Request) {
 
     // The task cannot end before it started.
     if (selectedEndDate.getTime() < startedAt.getTime()) {
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           error: "End time cannot be before start time",
@@ -96,7 +92,7 @@ export async function POST(req: Request) {
 
     // Reject future end times, allowing 60 seconds for minor clock differences.
     if (selectedEndDate.getTime() > Date.now() + 60_000) {
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           error: "End time cannot be in the future",
@@ -114,7 +110,7 @@ export async function POST(req: Request) {
       )
     );
 
-    const { data: updatedLog, error: updateError } = await supabase
+    const { data: updatedLog, error: updateError } = await db
       .from("nrd_time_logs")
       .update({
         ended_at: selectedEndDate.toISOString(),
@@ -130,19 +126,9 @@ export async function POST(req: Request) {
       throw updateError;
     }
 
-    return NextResponse.json({
+    return Response.json({
       ok: true,
       row: updatedLog,
     });
-  } catch (error: unknown) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: hiddenErrorMessage("NRD STOP FAILED:", error, "Stop NRD failed"),
-      },
-      {
-        status: 500,
-      }
-    );
   }
-}
+);

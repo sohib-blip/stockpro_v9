@@ -25,7 +25,11 @@ export function ownApiUserEmail(
   req: Request,
   requestedEmail?: unknown
 ): string | null {
-  const { email } = getApiIdentity(req);
+  return ownUserEmail(getApiIdentity(req).email, requestedEmail);
+}
+
+// Same rule from the signed identity of an apiRoute (lib/api/route.ts).
+export function ownUserEmail(email: string, requestedEmail?: unknown): string | null {
   if (requestedEmail === undefined || requestedEmail === null) return email;
   if (typeof requestedEmail !== "string") return null;
 

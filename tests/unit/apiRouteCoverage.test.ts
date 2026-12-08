@@ -14,15 +14,6 @@ const NOT_YET_MIGRATED = [
   "auth/session",
   "cron/low-stock",
   "cron/nrd",
-  "inbound/confirm",
-  "inbound/export",
-  "inbound/history",
-  "inbound/included-accessories",
-  "inbound/labels/from-batch",
-  "inbound/labels",
-  "inbound/manual-confirm",
-  "inbound/manual-preview",
-  "labels/generate",
 ];
 
 const API_ROOT = join(process.cwd(), "app", "api");

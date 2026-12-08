@@ -1,21 +1,10 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { apiRoute } from "@/lib/api/route";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import QRCode from "qrcode";
-import { hiddenErrorMessage } from "@/lib/api-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const SERVICE_ROLE = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-
-function sb() {
-  return createClient(SUPABASE_URL, SERVICE_ROLE, {
-    auth: { persistSession: false },
-  });
-}
 
 function mmToPt(mm: number) {
   return (mm / 25.4) * 72;
@@ -42,8 +31,13 @@ type ImportItemRow = { box_id: string | null; imei: string };
 type BoxRow = { id: string; box_code: string; bin_id: string | null };
 type BinRow = { id: string; name: string };
 
-export async function GET(req: Request) {
-  try {
+// Inbound: QR labels of a received batch, as a PDF.
+export const GET = apiRoute(
+  {
+    access: ["can_inbound", "can_labels"],
+    failure: "Label generation failed",
+  },
+  async ({ req, db }) => {
     const url = new URL(req.url);
     const batch_id = url.searchParams.get("batch_id");
 
@@ -51,13 +45,12 @@ export async function GET(req: Request) {
     const h_mm = Number(url.searchParams.get("h_mm") || "155");
 
     if (!batch_id || batch_id === "null" || batch_id === "undefined") {
-      return NextResponse.json(
+      return Response.json(
         { ok: false, error: "batch_id required" },
         { status: 400 }
       );
     }
 
-    const supabase = sb();
 
     // 1) Get ALL items for this import
     const allItems: ImportItemRow[] = [];
@@ -68,7 +61,7 @@ export async function GET(req: Request) {
       const from = page * pageSize;
       const to = from + pageSize - 1;
 
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from("items")
         .select("box_id, imei")
         .eq("import_id", batch_id)
@@ -87,7 +80,7 @@ export async function GET(req: Request) {
     }
 
     if (allItems.length === 0) {
-      return NextResponse.json(
+      return Response.json(
         { ok: false, error: "No items found for this import" },
         { status: 404 }
       );
@@ -131,7 +124,7 @@ export async function GET(req: Request) {
     const allBoxes: BoxRow[] = [];
 
     for (const chunk of chunkArray(boxIds, 500)) {
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from("boxes")
         .select("id, box_code, bin_id")
         .in("id", chunk);
@@ -150,7 +143,7 @@ export async function GET(req: Request) {
     const allBins: BinRow[] = [];
 
     for (const chunk of chunkArray(binIds, 500)) {
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from("bins")
         .select("id, name")
         .in("id", chunk);
@@ -224,24 +217,12 @@ export async function GET(req: Request) {
 
     const pdfBytes = await pdfDoc.save();
 
-    return new NextResponse(Buffer.from(pdfBytes), {
+    return new Response(Buffer.from(pdfBytes), {
       headers: {
         "Content-Type": "application/pdf",
         "Content-Disposition": `attachment; filename=labels_${batch_id}.pdf`,
         "Cache-Control": "no-store",
       },
     });
-  } catch (e) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: hiddenErrorMessage(
-          "API /api/inbound/labels failed:",
-          e,
-          "Label generation failed"
-        ),
-      },
-      { status: 500 }
-    );
   }
-}
+);

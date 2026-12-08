@@ -508,9 +508,9 @@ describe("routes past the 1,000-row cap", () => {
     };
 
     const { GET } = await import("../../app/api/inbound/export/route");
-    const response = await GET(
-      new Request("http://localhost/api/inbound/export?batch_id=batch-1")
-    );
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", TEST_SERVICE_ROLE_KEY);
+    const response = await GET(signedRequest("/api/inbound/export?batch_id=batch-1"));
+    vi.unstubAllEnvs();
     expect(response.status).toBe(200);
     const rows = sheetRows(await response.arrayBuffer());
     expectAllOnce(
@@ -538,9 +538,9 @@ describe("routes past the 1,000-row cap", () => {
     };
 
     const { GET } = await import(path);
-    const response = await GET(
-      new Request("http://localhost/api/inbound/labels?batch_id=batch-1")
-    );
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", TEST_SERVICE_ROLE_KEY);
+    const response = await GET(signedRequest("/api/inbound/labels?batch_id=batch-1"));
+    vi.unstubAllEnvs();
     expect(response.status).toBe(200);
     const qrContents = fake.qrContents;
     expect(qrContents).toHaveLength(24);

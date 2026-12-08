@@ -101,3 +101,25 @@ export function scheduleOccurrence(schedule: NrdSchedule, date: string) {
     end: brusselsInstant(date, schedule.end_time.slice(0, 5)),
   };
 }
+
+/** "2026-12" in Belgian time. */
+export function brusselsMonth(date: Date) {
+  return brusselsDate(date).slice(0, 7);
+}
+
+/**
+ * A reporting month in Belgian time: from the 1st at 00:00 Brussels to the
+ * 1st of the next month at 00:00 Brussels (summer and winter time), so a task
+ * started at 00:30 on the 1st counts in the new month. Without a valid
+ * "YYYY-MM", the current Belgian month.
+ */
+export function nrdMonthRange(periodMonth?: string | null, now = new Date()) {
+  const month = periodMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(periodMonth) ? periodMonth : brusselsMonth(now);
+  const [year, monthNumber] = month.split("-").map(Number);
+  const next = monthNumber === 12 ? `${year + 1}-01` : `${year}-${String(monthNumber + 1).padStart(2, "0")}`;
+  return {
+    period_month: month,
+    start: brusselsInstant(`${month}-01`, "00:00").toISOString(),
+    end: brusselsInstant(`${next}-01`, "00:00").toISOString(),
+  };
+}

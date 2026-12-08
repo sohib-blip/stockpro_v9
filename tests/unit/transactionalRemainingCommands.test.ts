@@ -22,13 +22,7 @@ const excelAccessoryRoute = read(
   "app/api/accessories/outbound/excel/route.ts"
 );
 const transferRoute = read("app/api/transfer/confirm/route.ts");
-const legacyTransferPreviewRoute = read(
-  "app/api/transfer/box-preview/route.ts"
-);
-const legacyTransferRoute = read("app/api/transfer/box/route.ts");
 const outboundRoute = read("app/api/outbound/eod-confirm/route.ts");
-const legacyOutboundRoute = read("app/api/outbound/route.ts");
-const legacyMinimumStockRoute = read("app/api/dashboard/min-stock/route.ts");
 const supplyCreateRoute = read("app/api/supply/create/route.ts");
 const supplyUpdateRoute = read("app/api/supply/update/route.ts");
 const supplyDeleteRoute = read("app/api/supply/delete/route.ts");
@@ -123,17 +117,15 @@ describe("remaining transactional inventory commands", () => {
     }
   });
 
-  it("retires unaudited legacy outbound and transfer endpoints", () => {
+  it("removes the retired legacy outbound, transfer and minimum-stock endpoints", () => {
+    // They only answered 410 and no screen called them any more.
     for (const route of [
-      legacyOutboundRoute,
-      legacyMinimumStockRoute,
-      legacyTransferPreviewRoute,
-      legacyTransferRoute,
+      "app/api/outbound/route.ts",
+      "app/api/dashboard/min-stock",
+      "app/api/transfer/box",
+      "app/api/transfer/box-preview",
     ]) {
-      expect(route).toContain("status: 410");
-      expect(route).not.toContain("createClient");
-      expect(route).not.toContain('.from("items")');
-      expect(route).not.toMatch(/\.(insert|update|delete)\s*\(/);
+      expect(existsSync(join(root, route)), route).toBe(false);
     }
   });
 

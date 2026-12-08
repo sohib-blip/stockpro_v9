@@ -138,10 +138,6 @@ export function permissionsForApi(
   const capability = capabilityForApiRequest(pathname, method);
   if (capability) return permissionsForCapability(capability);
 
-  if (pathname.startsWith("/api/dashboard/min-stock")) {
-    return ["can_bins"];
-  }
-
   if (pathname.startsWith("/api/dashboard/bins")) {
     return [
       "can_dashboard",

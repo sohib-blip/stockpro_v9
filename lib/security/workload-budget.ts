@@ -145,22 +145,10 @@ function trustedSource(req: Request) {
   return isIP(candidate) ? candidate : "unknown";
 }
 
-let warnedAboutBudgetFallback = false;
-
-// Dedicated HMAC secret for quota keys. Until WORKLOAD_BUDGET_HASH_SECRET is
-// set, the service-role key keeps being used so admission never stops; a
-// server log line reminds us to add the dedicated secret.
+// Dedicated HMAC secret for quota keys, different in each environment. There
+// is no fallback: without it, admission answers 503 (see acquireWorkloadLease).
 function budgetSecret() {
-  const dedicated = process.env.WORKLOAD_BUDGET_HASH_SECRET;
-  if (dedicated) return dedicated;
-  const fallback = process.env.SUPABASE_SERVICE_ROLE_KEY || null;
-  if (fallback && !warnedAboutBudgetFallback) {
-    warnedAboutBudgetFallback = true;
-    console.warn(
-      "WORKLOAD_BUDGET_HASH_SECRET is not set: quota keys are hashed with the service-role key"
-    );
-  }
-  return fallback;
+  return process.env.WORKLOAD_BUDGET_HASH_SECRET || null;
 }
 
 function digestIdentity(value: string, secret: string) {
@@ -178,7 +166,9 @@ export async function acquireWorkloadLease(
   const secret = budgetSecret();
 
   if (!secret) {
-    console.error("Workload admission unavailable: missing hash secret");
+    console.error(
+      "Workload admission unavailable: WORKLOAD_BUDGET_HASH_SECRET is not set"
+    );
     return {
       ok: false,
       status: 503,

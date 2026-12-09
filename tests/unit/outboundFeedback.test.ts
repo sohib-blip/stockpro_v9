@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { translateUiText } from "../../lib/i18n";
+import { translateUiText } from "../../lib/translations";
 import { NO_SERVER_ANSWER, SPREADSHEET_UNREADABLE, snapshotFile } from "../../lib/outbound-feedback";
 
 const page = (name: string) => readFileSync(join(process.cwd(), `app/(app)/${name}/page.tsx`), "utf8");

@@ -10,7 +10,7 @@ import {
   isMatrixIqBin,
   noDeviceIdsMessage,
 } from "../../lib/device-serials";
-import { translateUiText } from "../../lib/i18n";
+import { translateUiText } from "../../lib/translations";
 import { parseEndOfDayWorkbook } from "../../lib/outbound/endOfDayParser";
 
 const IMEI = "865031064765315";

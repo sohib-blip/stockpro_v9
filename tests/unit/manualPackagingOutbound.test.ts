@@ -5,7 +5,7 @@ import {
   planManualPackagingOutbound,
   type PackagingOption,
 } from "../../lib/dispatch-planning";
-import { translateUiText } from "../../lib/i18n";
+import { translateUiText } from "../../lib/translations";
 
 function option(
   overrides: Partial<PackagingOption> & Pick<PackagingOption, "id" | "name">

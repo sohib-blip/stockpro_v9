@@ -49,25 +49,30 @@ export const POST = apiRoute(
       );
     }
 
-    const { data: active, error: activeErr } = await db
-      .from("nrd_time_logs")
-      .select("*")
-      .eq("user_email", userEmail)
-      .is("ended_at", null)
-      .limit(1);
+    async function readActive() {
+      const { data, error } = await db
+        .from("nrd_time_logs")
+        .select("*")
+        .eq("user_email", userEmail)
+        .is("ended_at", null)
+        .limit(1);
+      if (error) throw error;
+      return data?.[0] ?? null;
+    }
 
-    if (activeErr) throw activeErr;
-
-    if (active && active.length > 0) {
+    function alreadyActive(active: unknown) {
       return Response.json(
         {
           ok: false,
           error: "You already have an active NRD task running.",
-          active: active[0],
+          active,
         },
         { status: 400 }
       );
     }
+
+    const active = await readActive();
+    if (active) return alreadyActive(active);
 
     const startedAt = new Date();
 
@@ -83,6 +88,9 @@ export const POST = apiRoute(
       .select("*")
       .single();
 
+    // nrd_time_logs_one_active_per_user: a start sent at the same moment
+    // (double click, second tab) already created the running task.
+    if (error?.code === "23505") return alreadyActive(await readActive());
     if (error) throw error;
 
     return Response.json({

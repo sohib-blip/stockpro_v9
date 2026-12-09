@@ -1417,6 +1417,7 @@ const dictionary: Record<string, string> = {
   "Transfer history failed": "Impossible de charger l’historique des transferts",
   "Unable to invite user": "Impossible d’inviter l’utilisateur",
   "Unable to save access": "Impossible d’enregistrer les accès",
+  "Access could not be saved, so the invitation was cancelled. Please try again.": "Les accès n’ont pas pu être enregistrés, l’invitation a donc été annulée. Réessayez.",
   "User invited but access could not be saved": "Utilisateur invité, mais ses accès n’ont pas pu être enregistrés",
   "You can only use your own account here.": "Vous ne pouvez utiliser que votre propre compte ici.",
 };

@@ -143,7 +143,8 @@ export async function applyNrdSchedules(
       ended_at: finished ? occurrence.end.toISOString() : null,
       duration_minutes: finished ? minutesBetween(start, occurrence.end) : null,
     });
-    // Another request created this occurrence at the same moment.
+    // Another request created this occurrence at the same moment, or a manual
+    // start did (one running task per person): the next sync applies it again.
     if (insertError && insertError.code !== "23505") throw insertError;
   }
 }

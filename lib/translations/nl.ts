@@ -1414,6 +1414,7 @@ const dictionary: Record<string, string> = {
   "Transfer history failed": "De verplaatsingsgeschiedenis kon niet worden geladen",
   "Unable to invite user": "De gebruiker kon niet worden uitgenodigd",
   "Unable to save access": "De toegang kon niet worden opgeslagen",
+  "Access could not be saved, so the invitation was cancelled. Please try again.": "De toegang kon niet worden opgeslagen, daarom is de uitnodiging geannuleerd. Probeer het opnieuw.",
   "User invited but access could not be saved": "Gebruiker uitgenodigd, maar de toegang kon niet worden opgeslagen",
   "You can only use your own account here.": "U kunt hier alleen uw eigen account gebruiken.",
 };

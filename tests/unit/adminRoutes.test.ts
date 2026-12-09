@@ -72,6 +72,80 @@ describe("Admin routes", () => {
     ).toEqual({ status: 409, json: { ok: false, error: "The last administrator cannot be removed" } });
   });
 
+  describe("invitation whose access cannot be saved", () => {
+    // Invitation sent, save_user_access fails; user_roles is read before deleting.
+    function inviteClient(options: {
+      user?: Record<string, unknown>;
+      roles?: unknown[];
+      deleteError?: { message: string } | null;
+    } = {}) {
+      const deleted: string[] = [];
+      const roleQuery: Record<string, unknown> = {};
+      for (const method of ["select", "eq"]) roleQuery[method] = () => roleQuery;
+      roleQuery.limit = async () => ({ data: options.roles ?? [], error: null });
+      serviceClient.mockReturnValue({
+        auth: {
+          admin: {
+            inviteUserByEmail: async () => ({
+              data: { user: { id: USER, email_confirmed_at: null, last_sign_in_at: null, ...options.user } },
+              error: null,
+            }),
+            deleteUser: async (id: string) => {
+              deleted.push(id);
+              return { data: null, error: options.deleteError ?? null };
+            },
+          },
+        },
+        rpc: async () => ({ data: null, error: { message: "database unavailable" } }),
+        from: () => roleQuery,
+      });
+      return deleted;
+    }
+
+    async function invite() {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { POST } = await import("../../app/api/admin/users/route");
+      return json(
+        await POST(
+          signedRequest("/api/admin/users", {
+            method: "POST",
+            role: "admin",
+            body: { email: "new.person@stockpro.test", role: "operator", permissions: {} },
+          })
+        )
+      );
+    }
+
+    const KEPT = { status: 500, json: { ok: false, error: "User invited but access could not be saved" } };
+
+    it("cancels a new invitation", async () => {
+      const deleted = inviteClient();
+      expect(await invite()).toEqual({
+        status: 500,
+        json: { ok: false, error: "Access could not be saved, so the invitation was cancelled. Please try again." },
+      });
+      expect(deleted).toEqual([USER]);
+    });
+
+    it("keeps a pending invitation that already has its access", async () => {
+      const deleted = inviteClient({ roles: [{ user_id: USER }] });
+      expect(await invite()).toEqual(KEPT);
+      expect(deleted).toEqual([]);
+    });
+
+    it("keeps an account that was already used", async () => {
+      const deleted = inviteClient({ user: { last_sign_in_at: "2026-12-01T08:00:00Z" } });
+      expect(await invite()).toEqual(KEPT);
+      expect(deleted).toEqual([]);
+    });
+
+    it("says the person stays invited when the cancellation fails too", async () => {
+      const deleted = inviteClient({ deleteError: { message: "unavailable" } });
+      expect(await invite()).toEqual(KEPT);
+      expect(deleted).toEqual([USER]);
+    });
+  });
+
   it("reads the connection log with the default filters when they are empty", async () => {
     const filters: unknown[][] = [];
     const query: Record<string, unknown> = {};

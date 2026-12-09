@@ -71,6 +71,36 @@ async function saveAccess(
   return normalizePermissions(data);
 }
 
+const INVITATION_CANCELLED_MESSAGE =
+  "Access could not be saved, so the invitation was cancelled. Please try again.";
+
+// Access could not be saved after the invitation: delete the account so nobody
+// stays invited without access. Inviting an email that is still pending returns
+// the existing account, so an account that was already used or already has a
+// role is kept. Returns true when the account was deleted.
+async function cancelInvitation(
+  supabase: ReturnType<typeof supabaseService>,
+  user: User
+) {
+  if (user.email_confirmed_at || user.last_sign_in_at) return false;
+  try {
+    const { data: roles, error } = await supabase
+      .from("user_roles")
+      .select("user_id")
+      .eq("user_id", user.id)
+      .limit(1);
+    if (error) throw error;
+    if (roles.length > 0) return false;
+
+    const { error: deleteError } = await supabase.auth.admin.deleteUser(user.id);
+    if (deleteError) throw deleteError;
+    return true;
+  } catch (error) {
+    console.error("API /api/admin/users invitation could not be cancelled:", error);
+    return false;
+  }
+}
+
 // Supabase Auth lists users one numbered page at a time. Reading stops on an
 // empty page, so a server-side page size below perPage cannot drop users.
 const AUTH_USERS_PER_PAGE = 1000;
@@ -218,15 +248,14 @@ export const POST = apiRoute(
         { status: 201 }
       );
     } catch (saveError) {
+      const message = hiddenErrorMessage(
+        "API /api/admin/users failed:",
+        saveError,
+        "User invited but access could not be saved"
+      );
+      const cancelled = await cancelInvitation(supabase, data.user);
       return NextResponse.json(
-        {
-          ok: false,
-          error: hiddenErrorMessage(
-            "API /api/admin/users failed:",
-            saveError,
-            "User invited but access could not be saved"
-          ),
-        },
+        { ok: false, error: cancelled ? INVITATION_CANCELLED_MESSAGE : message },
         { status: 500 }
       );
     }

@@ -1,7 +1,5 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { getApiIdentity } from "@/lib/api-identity";
+import { apiFailure, apiRoute } from "@/lib/api/route";
 import {
   inventoryCommandErrorMessage,
   inventoryCommandErrorStatus,
@@ -9,10 +7,8 @@ import {
 
 export const runtime = "nodejs";
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+// 500 lines of an accessory id and a quantity, plus reference and comment.
+const MAX_BODY_BYTES = 256 * 1024;
 
 const manualOutboundSchema = z.object({
   operation_id: z.string().uuid().optional(),
@@ -30,21 +26,17 @@ const manualOutboundSchema = z.object({
     .max(500),
 });
 
-export async function POST(req: Request) {
-  try {
-    const parsed = manualOutboundSchema.safeParse(
-      await req.json().catch(() => null)
-    );
-    if (!parsed.success) {
-      return NextResponse.json(
-        { ok: false, error: "Invalid accessory outbound request" },
-        { status: 400 }
-      );
-    }
-
-    const { shipment_ref, comment, lines, preview } = parsed.data;
-    const identity = getApiIdentity(req);
-
+// Accessory Outbound > Manual: preview, then deduct the typed accessories.
+export const POST = apiRoute(
+  {
+    access: ["can_accessories"],
+    body: manualOutboundSchema,
+    maxBytes: MAX_BODY_BYTES,
+    invalid: "Invalid accessory outbound request",
+    failure: "Manual outbound failed",
+  },
+  async ({ body, identity, db }) => {
+    const { shipment_ref, comment, lines, preview } = body;
     const grouped = new Map<string, number>();
 
     for (const line of lines) {
@@ -56,7 +48,7 @@ export async function POST(req: Request) {
 
     if (preview === "1") {
       const ids = Array.from(grouped.keys());
-      const { data: accessories, error } = await supabase
+      const { data: accessories, error } = await db
         .from("accessory_bins")
         .select("id, name, current_stock")
         .in("id", ids);
@@ -64,30 +56,21 @@ export async function POST(req: Request) {
       if (error) throw error;
 
       if ((accessories || []).length !== ids.length) {
-        return NextResponse.json(
-          {
-            ok: false,
-            error: "One or more accessories are unavailable. Preview again.",
-          },
-          { status: 400 }
-        );
+        return apiFailure(400, "One or more accessories are unavailable. Preview again.");
       }
 
       for (const item of accessories || []) {
         const needed = grouped.get(item.id) || 0;
 
         if (Number(item.current_stock || 0) < needed) {
-          return NextResponse.json(
-            {
-              ok: false,
-              error: `Not enough stock for ${item.name}. Stock: ${item.current_stock}, needed: ${needed}`,
-            },
-            { status: 400 }
+          return apiFailure(
+            400,
+            `Not enough stock for ${item.name}. Stock: ${item.current_stock}, needed: ${needed}`
           );
         }
       }
 
-      return NextResponse.json({
+      return {
         ok: true,
         preview: true,
         rows: (accessories || []).map((item: { id: string; name: string; current_stock: number }) => {
@@ -101,11 +84,11 @@ export async function POST(req: Request) {
             after_stock: Number(item.current_stock || 0) - qty,
           };
         }),
-      });
+      };
     }
 
-    const operationId = parsed.data.operation_id || crypto.randomUUID();
-    const { data, error: commandError } = await supabase.rpc(
+    const operationId = body.operation_id || crypto.randomUUID();
+    const { data, error: commandError } = await db.rpc(
       "confirm_accessory_outbound",
       {
         p_operation_id: operationId,
@@ -123,24 +106,12 @@ export async function POST(req: Request) {
 
     if (commandError) {
       console.error("MANUAL ACCESSORY COMMAND ERROR", commandError);
-      return NextResponse.json(
-        {
-          ok: false,
-          error: inventoryCommandErrorMessage(
-            commandError,
-            "Manual outbound failed"
-          ),
-        },
-        { status: inventoryCommandErrorStatus(commandError) }
+      return apiFailure(
+        inventoryCommandErrorStatus(commandError),
+        inventoryCommandErrorMessage(commandError, "Manual outbound failed")
       );
     }
 
-    return NextResponse.json(data);
-  } catch (error) {
-    console.error("MANUAL ACCESSORY OUTBOUND ERROR", error);
-    return NextResponse.json(
-      { ok: false, error: "Manual outbound failed" },
-      { status: 500 }
-    );
+    return Response.json(data);
   }
-}
+);

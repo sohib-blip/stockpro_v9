@@ -1,24 +1,12 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 import {
   buildAccessoryHistoryRows,
   type AccessoryHistoryBin,
   type AccessoryMovementHistoryRow,
 } from "@/lib/accessory-history";
-import { errorMessage } from "@/lib/error-message";
+import { apiRoute } from "@/lib/api/route";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  {
-    global: {
-      fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }),
-    },
-  }
-);
 
 // Columns of accessory_movements (the query selects them all). performed_by is
 // an older actor column the history still falls back to.
@@ -35,9 +23,11 @@ type AccessoryMovementRow = {
   accessory_bin_id: string | null;
 };
 
-export async function GET() {
-  try {
-    const { data: movements, error: movementError } = await supabase
+// Accessory Outbound: the 50 latest outbounds.
+export const GET = apiRoute(
+  { access: ["can_accessories"], failure: "History failed" },
+  async ({ db }) => {
+    const { data: movements, error: movementError } = await db
       .from("accessory_movements")
       .select("*")
       .eq("movement_type", "OUT")
@@ -68,7 +58,7 @@ export async function GET() {
     let accessoryBins: AccessoryHistoryBin[] = [];
 
     if (accessoryIds.length > 0) {
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from("accessory_bins")
         .select("id,name")
         .in("id", accessoryIds);
@@ -79,14 +69,9 @@ export async function GET() {
 
     const rows = buildAccessoryHistoryRows(typedMovements, accessoryBins);
 
-    return NextResponse.json(
+    return Response.json(
       { ok: true, rows },
       { headers: { "Cache-Control": "no-store" } }
     );
-  } catch (e) {
-    return NextResponse.json(
-      { ok: false, error: errorMessage(e, "History failed") },
-      { status: 500, headers: { "Cache-Control": "no-store" } }
-    );
   }
-}
+);

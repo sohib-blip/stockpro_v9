@@ -1,34 +1,23 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import { errorMessage } from "@/lib/error-message";
+import { z } from "zod";
+import { apiRoute } from "@/lib/api/route";
 
 export const runtime = "nodejs";
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+const schema = z.object({
+  id: z.string().uuid(),
+  active: z.boolean(),
+});
 
-export async function POST(req: Request) {
-  try {
-    const { id, active } = await req.json();
-
-    if (!id) {
-      return NextResponse.json({ ok: false, error: "id required" }, { status: 400 });
-    }
-
-    const { error } = await supabase
+// Inventory Setup > Accessories: show or hide an accessory.
+export const POST = apiRoute(
+  { access: ["can_bins"], body: schema, failure: "Toggle failed" },
+  async ({ body, db }) => {
+    const { error } = await db
       .from("accessory_bins")
-      .update({ active: Boolean(active) })
-      .eq("id", id);
-
+      .update({ active: body.active })
+      .eq("id", body.id);
     if (error) throw error;
 
-    return NextResponse.json({ ok: true });
-  } catch (e) {
-    return NextResponse.json(
-      { ok: false, error: errorMessage(e, "Toggle failed") },
-      { status: 500 }
-    );
+    return { ok: true };
   }
-}
+);

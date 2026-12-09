@@ -1,14 +1,19 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { signedRequest, TEST_SERVICE_ROLE_KEY } from "./support/signed-request";
 import { permissionsForApi } from "../../lib/access-control";
-import {
+
+// The route below gets a mocked checkSecurityUpdates; these tests need the
+// real module ("@/lib/..." and "../../lib/..." are the same module in vitest).
+const {
   checkSecurityUpdates,
   NPM_BULK_ADVISORY_URL,
   productionPackageVersions,
   summarizeAdvisories,
-} from "../../lib/security-updates";
+} = await vi.importActual<typeof import("../../lib/security-updates")>(
+  "../../lib/security-updates"
+);
 
-const { authorizeApiRequest, checkMock, audienceMock } = vi.hoisted(() => ({
-  authorizeApiRequest: vi.fn(),
+const { checkMock, audienceMock } = vi.hoisted(() => ({
   checkMock: vi.fn(),
   audienceMock: vi.fn(),
 }));
@@ -17,14 +22,15 @@ vi.mock("next/cache", () => ({
   unstable_cache: (fn: () => unknown) => fn,
 }));
 vi.mock("@/lib/auth", () => ({
-  authorizeApiRequest,
   supabaseService: () => ({}),
 }));
 vi.mock("@/lib/security-alert-recipients", () => ({
   securityAlertAudience: audienceMock,
 }));
 vi.mock("@/lib/security-updates", async () => {
-  const actual = await import("../../lib/security-updates");
+  const actual = await vi.importActual<typeof import("../../lib/security-updates")>(
+    "../../lib/security-updates"
+  );
   return { ...actual, checkSecurityUpdates: checkMock };
 });
 vi.mock("@/package-lock.json", () => ({
@@ -37,7 +43,6 @@ vi.mock("@/package-lock.json", () => ({
 }));
 
 afterEach(() => {
-  authorizeApiRequest.mockReset();
   checkMock.mockReset();
   audienceMock.mockReset();
 });
@@ -171,6 +176,13 @@ describe("security update check", () => {
 });
 
 describe("security updates route", () => {
+  beforeEach(() => {
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", TEST_SERVICE_ROLE_KEY);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("is mapped to the administrator permission only", () => {
     expect(permissionsForApi("/api/admin/security-updates", "GET")).toEqual([
       "can_admin",
@@ -178,31 +190,22 @@ describe("security updates route", () => {
   });
 
   it("refuses non-administrators before contacting npm", async () => {
-    authorizeApiRequest.mockResolvedValue({
-      ok: false,
-      status: 403,
-      error: "Forbidden",
-    });
     const { GET } = await import("../../app/api/admin/security-updates/route");
 
     const response = await GET(
-      new Request("https://stockpro.test/api/admin/security-updates")
+      signedRequest("/api/admin/security-updates", { role: "operator" })
     );
 
     expect(response.status).toBe(403);
-    expect(authorizeApiRequest).toHaveBeenCalledWith(expect.any(Request), [
-      "can_admin",
-    ]);
     expect(checkMock).not.toHaveBeenCalled();
   });
 
   it("gives other administrators nothing once an IT contact is chosen", async () => {
-    authorizeApiRequest.mockResolvedValue({ ok: true, user: { id: "admin-2" } });
     audienceMock.mockResolvedValue({ visible: false, itContactMissing: false });
     const { GET } = await import("../../app/api/admin/security-updates/route");
 
     const response = await GET(
-      new Request("https://stockpro.test/api/admin/security-updates")
+      signedRequest("/api/admin/security-updates", { role: "admin", userId: "admin-2" })
     );
 
     expect(await response.json()).toEqual({ ok: true, status: "not_recipient" });
@@ -211,7 +214,6 @@ describe("security updates route", () => {
   });
 
   it("still shows administrators the alert if the IT contacts cannot be read", async () => {
-    authorizeApiRequest.mockResolvedValue({ ok: true, user: { id: "admin-1" } });
     audienceMock.mockRejectedValue(new Error("database unavailable"));
     checkMock.mockResolvedValue({
       checkedAt: "2026-11-03T10:00:00.000Z",
@@ -222,14 +224,13 @@ describe("security updates route", () => {
     const { GET } = await import("../../app/api/admin/security-updates/route");
 
     const response = await GET(
-      new Request("https://stockpro.test/api/admin/security-updates")
+      signedRequest("/api/admin/security-updates", { role: "admin", userId: "admin-1" })
     );
 
     expect(await response.json()).toMatchObject({ ok: true, status: "checked" });
   });
 
   it("returns the report to the IT contact, flagging when none is chosen", async () => {
-    authorizeApiRequest.mockResolvedValue({ ok: true, user: { id: "admin-1" } });
     audienceMock.mockResolvedValue({ visible: true, itContactMissing: true });
     checkMock.mockResolvedValue({
       checkedAt: "2026-11-03T10:00:00.000Z",
@@ -239,7 +240,7 @@ describe("security updates route", () => {
     const { GET } = await import("../../app/api/admin/security-updates/route");
 
     const response = await GET(
-      new Request("https://stockpro.test/api/admin/security-updates")
+      signedRequest("/api/admin/security-updates", { role: "admin", userId: "admin-1" })
     );
     const body = await response.json();
 
@@ -254,14 +255,13 @@ describe("security updates route", () => {
   });
 
   it("reports the check as unavailable instead of failing when npm is down", async () => {
-    authorizeApiRequest.mockResolvedValue({ ok: true, user: { id: "admin-1" } });
     audienceMock.mockResolvedValue({ visible: true, itContactMissing: false });
     checkMock.mockRejectedValue(new Error("npm advisory check failed (503)"));
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { GET } = await import("../../app/api/admin/security-updates/route");
 
     const response = await GET(
-      new Request("https://stockpro.test/api/admin/security-updates")
+      signedRequest("/api/admin/security-updates", { role: "admin", userId: "admin-1" })
     );
 
     expect(response.status).toBe(200);

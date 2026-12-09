@@ -1,25 +1,16 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 import * as XLSX from "xlsx";
 import {
   readAllPages,
   readInChunks,
   rowsOrThrow,
 } from "@/lib/supabase/read-all-pages";
-import { errorMessage } from "@/lib/error-message";
+import { z } from "zod";
+import { apiRoute } from "@/lib/api/route";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const SERVICE_ROLE = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-
-function sb() {
-  return createClient(SUPABASE_URL, SERVICE_ROLE, {
-    auth: { persistSession: false },
-  });
-}
 
 type OutboundMovementRow = {
   created_at: string;
@@ -34,23 +25,18 @@ type OutboundMovementRow = {
 type BoxRow = { id: string; box_code: string; floor: string | null };
 type BinRow = { id: string; name: string };
 
-export async function GET(req: Request) {
-  try {
-    const url = new URL(req.url);
-    const operationId = url.searchParams.get("operation_id");
-
-    if (!operationId) {
-      return NextResponse.json(
-        { ok: false, error: "operation_id required" },
-        { status: 400 }
-      );
-    }
-
-    const supabase = sb();
-
+// Device Outbound history: the IMEIs of one outbound, as a workbook.
+export const GET = apiRoute(
+  {
+    access: ["can_outbound"],
+    query: z.object({ operation_id: z.string().min(1) }),
+    invalid: "operation_id required",
+    failure: "Export failed",
+  },
+  async ({ query: { operation_id: operationId }, db }) => {
     // An End-of-Day outbound can hold thousands of IMEIs: read every page.
     const movements = await readAllPages<OutboundMovementRow>((from, to) =>
-      supabase
+      db
         .from("movements")
         .select(`
           created_at,
@@ -71,7 +57,7 @@ export async function GET(req: Request) {
     );
 
     if (movements.length === 0) {
-      return NextResponse.json(
+      return Response.json(
         { ok: false, error: "No data for this operation" },
         { status: 404 }
       );
@@ -81,7 +67,7 @@ export async function GET(req: Request) {
       readInChunks<string, BoxRow>(
         movements.map((m) => m.box_id).filter(Boolean),
         (ids) =>
-          supabase
+          db
             .from("boxes")
             .select("id, box_code, floor")
             .in("id", ids)
@@ -90,7 +76,7 @@ export async function GET(req: Request) {
       readInChunks<string, BinRow>(
         movements.map((m) => m.device_id).filter(Boolean),
         (ids) =>
-          supabase.from("bins").select("id, name").in("id", ids).then(rowsOrThrow)
+          db.from("bins").select("id, name").in("id", ids).then(rowsOrThrow)
       ),
     ]);
 
@@ -144,10 +130,5 @@ export async function GET(req: Request) {
         "Cache-Control": "no-store",
       },
     });
-  } catch (e) {
-    return NextResponse.json(
-      { ok: false, error: errorMessage(e, "Export failed") },
-      { status: 500 }
-    );
   }
-}
+);

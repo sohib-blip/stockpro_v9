@@ -1,44 +1,21 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import { errorMessage } from "@/lib/error-message";
+import { z } from "zod";
+import { apiRoute } from "@/lib/api/route";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
+// Supply: the status changes of one order.
+export const GET = apiRoute(
   {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-    },
-  }
-);
-
-export async function GET(req: Request) {
-  try {
-    const { searchParams } = new URL(req.url);
-    const id = searchParams.get("id")?.trim();
-
-    if (!id) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: "Missing supply id",
-        },
-        {
-          status: 400,
-          headers: {
-            "Cache-Control": "no-store, no-cache, must-revalidate",
-          },
-        }
-      );
-    }
-
-    const { data, error } = await supabase
+    access: ["can_supply"],
+    query: z.object({ id: z.string().trim().min(1) }),
+    invalid: "Missing supply id",
+    failure: "Supply history failed",
+  },
+  async ({ query, db }) => {
+    const { data, error } = await db
       .from("supply_status_history")
       .select(
         `
@@ -52,30 +29,13 @@ export async function GET(req: Request) {
           created_at
         `
       )
-      .eq("supply_id", id)
+      .eq("supply_id", query.id)
       .order("created_at", { ascending: true });
+    if (error) throw error;
 
-    if (error) {
-      console.error("SUPPLY HISTORY ERROR:", error);
-      throw error;
-    }
-
-    console.log(
-      "HISTORY RESULT:",
-      id,
-      data?.map((row) => ({
-        status: row.status,
-        created_at: row.created_at,
-      }))
-    );
-
-    return NextResponse.json(
+    return Response.json(
+      { ok: true, rows: data ?? [] },
       {
-        ok: true,
-        rows: data ?? [],
-      },
-      {
-        status: 200,
         headers: {
           "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
           Pragma: "no-cache",
@@ -83,20 +43,5 @@ export async function GET(req: Request) {
         },
       }
     );
-  } catch (e) {
-    console.error("SUPPLY HISTORY FAILED:", e);
-
-    return NextResponse.json(
-      {
-        ok: false,
-        error: errorMessage(e, "Supply history failed"),
-      },
-      {
-        status: 500,
-        headers: {
-          "Cache-Control": "no-store",
-        },
-      }
-    );
   }
-}
+);

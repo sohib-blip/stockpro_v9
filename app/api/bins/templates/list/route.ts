@@ -1,21 +1,13 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import {
-  errorMessage,
-  readAllPages,
-  rowsOrThrow,
-} from "@/lib/supabase/read-all-pages";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
+import { apiRoute } from "@/lib/api/route";
+import { readAllPages, rowsOrThrow } from "@/lib/supabase/read-all-pages";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
-
-async function loadRuleCounts() {
+async function loadRuleCounts(supabase: SupabaseClient) {
   const data = await readAllPages((from, to) =>
     supabase
       .from("device_accessory_templates")
@@ -34,7 +26,7 @@ async function loadRuleCounts() {
 }
 
 // The device, active accessories, this device's rules and every rule count.
-function loadDeviceRules(deviceId: string) {
+function loadDeviceRules(supabase: SupabaseClient, deviceId: string) {
   return Promise.all([
     supabase.from("bins").select("id, name").eq("id", deviceId).single(),
 
@@ -60,51 +52,37 @@ function loadDeviceRules(deviceId: string) {
         .then(rowsOrThrow)
     ),
 
-    loadRuleCounts().catch(() => null),
+    loadRuleCounts(supabase).catch(() => null),
   ]);
 }
 
-export async function GET(req: Request) {
-  const url = new URL(req.url);
-  const deviceId = url.searchParams.get("device_id");
+// Inventory Setup > Automatic Accessory Rules.
+export const GET = apiRoute(
+  {
+    access: ["can_bins"],
+    query: z.object({ device_id: z.string().optional() }),
+    failure: "Automatic accessory rules could not be loaded",
+  },
+  async ({ query: { device_id: deviceId }, db }) => {
+    // Without a device, only the number of rules per device bin is returned.
+    if (!deviceId) return { ok: true, rule_counts: await loadRuleCounts(db) };
 
-  // Without a device, only the number of rules per device bin is returned.
-  if (!deviceId) {
-    try {
-      return NextResponse.json({ ok: true, rule_counts: await loadRuleCounts() });
-    } catch (error) {
-      return NextResponse.json(
-        { ok: false, error: errorMessage(error, "Automatic accessory rules could not be loaded") },
-        { status: 500 }
-      );
-    }
+    const [{ data: device }, accessories, templates, ruleCounts] =
+      await loadDeviceRules(db, deviceId);
+
+    const accessoryMap = new Map(accessories.map((a) => [a.id, a]));
+
+    const templatesWithAccessories = templates.map((t) => ({
+      ...t,
+      accessory_bins: accessoryMap.get(t.accessory_bin_id) || null,
+    }));
+
+    return {
+      ok: true,
+      device,
+      accessories,
+      templates: templatesWithAccessories,
+      rule_counts: ruleCounts,
+    };
   }
-
-  let loaded: Awaited<ReturnType<typeof loadDeviceRules>>;
-  try {
-    loaded = await loadDeviceRules(deviceId);
-  } catch (error) {
-    return NextResponse.json(
-      { ok: false, error: errorMessage(error, "Automatic accessory rules could not be loaded") },
-      { status: 500 }
-    );
-  }
-  const [{ data: device }, accessories, templates, ruleCounts] = loaded;
-
-  const accessoryMap = new Map(
-    accessories.map((a) => [a.id, a])
-  );
-
-  const templatesWithAccessories = templates.map((t) => ({
-    ...t,
-    accessory_bins: accessoryMap.get(t.accessory_bin_id) || null,
-  }));
-
-  return NextResponse.json({
-    ok: true,
-    device,
-    accessories,
-    templates: templatesWithAccessories,
-    rule_counts: ruleCounts,
-  });
-}
+);

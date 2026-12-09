@@ -1,24 +1,14 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { apiRoute } from "@/lib/api/route";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import * as XLSX from "xlsx";
 import {
   readAllPages,
   readInChunks,
   rowsOrThrow,
 } from "@/lib/supabase/read-all-pages";
-import { errorMessage } from "@/lib/error-message";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const SERVICE_ROLE = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-
-function sb() {
-  return createClient(SUPABASE_URL, SERVICE_ROLE, {
-    auth: { persistSession: false },
-  });
-}
 
 type InboundMovementRow = {
   created_at: string;
@@ -36,7 +26,7 @@ type BinRow = { id: string; name: string };
 
 // created_at is shared by a whole batch, so movement_id keeps the page order
 // stable and no row is repeated or skipped between pages.
-function fetchAllMovements(supabase: ReturnType<typeof sb>, batch_id: string) {
+function fetchAllMovements(supabase: SupabaseClient, batch_id: string) {
   return readAllPages<InboundMovementRow>((from, to) =>
     supabase
       .from("movements")
@@ -50,28 +40,31 @@ function fetchAllMovements(supabase: ReturnType<typeof sb>, batch_id: string) {
   );
 }
 
-export async function GET(req: Request) {
-  try {
-
-    const supabase = sb();
+// Inbound history: one batch as a workbook.
+export const GET = apiRoute(
+  {
+    access: ["can_inbound"],
+    failure: "Export failed",
+  },
+  async ({ req, db }) => {
     const { searchParams } = new URL(req.url);
     const batch_id = searchParams.get("batch_id");
 
     if (!batch_id) {
-      return NextResponse.json({ ok: false, error: "Missing batch_id" }, { status: 400 });
+      return Response.json({ ok: false, error: "Missing batch_id" }, { status: 400 });
     }
 
     // Export all matching rows.
-    const movs = await fetchAllMovements(supabase, batch_id);
+    const movs = await fetchAllMovements(db, batch_id);
 
     if (!movs || movs.length === 0) {
-      return NextResponse.json({ ok: false, error: "No movements found" }, { status: 404 });
+      return Response.json({ ok: false, error: "No movements found" }, { status: 404 });
     }
 
     const boxIds = movs.map((m) => m.box_id).filter(Boolean).map(String);
 
     const boxes = await readInChunks<string, BoxRow>(boxIds, (ids) =>
-      supabase
+      db
         .from("boxes")
         .select("id, box_code, floor, bin_id")
         .in("id", ids)
@@ -84,7 +77,7 @@ export async function GET(req: Request) {
     const binIds = boxes.map((b) => b.bin_id).filter(Boolean).map(String);
 
     const bins = await readInChunks<string, BinRow>(binIds, (ids) =>
-      supabase.from("bins").select("id, name").in("id", ids).then(rowsOrThrow)
+      db.from("bins").select("id, name").in("id", ids).then(rowsOrThrow)
     );
 
     const binMap: Record<string, string> = {};
@@ -113,19 +106,11 @@ export async function GET(req: Request) {
 
     const buffer = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
 
-    return new NextResponse(buffer, {
+    return new Response(buffer, {
       headers: {
         "Content-Disposition": `attachment; filename=inbound_${batch_id}.xlsx`,
         "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       },
     });
-
-  } catch (e) {
-
-    return NextResponse.json(
-      { ok: false, error: errorMessage(e, "Export failed") },
-      { status: 500 }
-    );
-
   }
-}
+);

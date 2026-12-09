@@ -1,17 +1,8 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { apiRoute } from "@/lib/api/route";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-function serviceClient() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { persistSession: false } }
-  );
-}
 
 // Columns read from device_inbound_accessories with the accessory they add.
 type IncludedAccessoryRow = {
@@ -27,9 +18,14 @@ type ActiveIncludedAccessoryRow = IncludedAccessoryRow & {
 };
 
 // Accessories included with each device model, for the inbound preview.
-export async function GET() {
-  try {
-    const { data, error } = await serviceClient()
+// Inbound: accessories delivered with each device model.
+export const GET = apiRoute(
+  {
+    access: ["can_inbound"],
+    failure: "Included accessories could not be loaded",
+  },
+  async ({ db }) => {
+    const { data, error } = await db
       .from("device_inbound_accessories")
       .select("id,device_id,accessory_bin_id,quantity,accessory_bins(name,active)")
       // Typing only: accessory_bins is many-to-one, so PostgREST returns an object.
@@ -46,12 +42,6 @@ export async function GET() {
         accessory: row.accessory_bins.name,
         quantity: Number(row.quantity),
       }));
-    return NextResponse.json({ ok: true, rules });
-  } catch (error) {
-    console.error("INCLUDED ACCESSORIES LIST ERROR", error);
-    return NextResponse.json(
-      { ok: false, error: "Included accessories could not be loaded" },
-      { status: 500 }
-    );
+    return Response.json({ ok: true, rules });
   }
-}
+);

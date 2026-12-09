@@ -1,8 +1,7 @@
+import { apiRoute } from "@/lib/api/route";
 import { createHash } from "node:crypto";
-import { NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 import { supabaseService } from "@/lib/auth";
-import { getApiIdentity } from "@/lib/api-identity";
 import {
   applyDispatchAutomaticAccessoryRules,
   applyDispatchPackagingSelections,
@@ -36,11 +35,6 @@ import {
   inspectXlsxZipEnvelope,
   measureWorkbookShape,
 } from "@/lib/security/xlsx-budget";
-import {
-  acquireWorkloadLease,
-  releaseWorkloadLease,
-  workloadRejectionResponse,
-} from "@/lib/security/workload-budget";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -91,16 +85,16 @@ async function loadLearnedPackaging(
   });
 }
 
-export async function POST(req: Request) {
-  const identity = getApiIdentity(req);
-  const admission = await acquireWorkloadLease(req, "outboundPreview", {
-    principal: identity.userId,
-  });
-  if (!admission.ok) return workloadRejectionResponse(admission);
-
-  try {
+// Dispatch Planning: preview the daily workbook and start today's plan.
+export const POST = apiRoute(
+  {
+    access: ["can_outbound"],
+    workload: "outboundPreview",
+    failure: "The daily dispatch workbook could not be previewed.",
+  },
+  async ({ req, identity, db }) => {
     if (!req.headers.get("content-type")?.includes("multipart/form-data")) {
-      return NextResponse.json(
+      return Response.json(
         { ok: false, error: "Upload the daily workbook as a file." },
         { status: 400 }
       );
@@ -109,7 +103,7 @@ export async function POST(req: Request) {
     const form = await requestWithBoundedBody(req, body).formData();
     const file = form.get("file");
     if (!file || typeof file === "string") {
-      return NextResponse.json(
+      return Response.json(
         { ok: false, error: "Select the daily vehicle order workbook." },
         { status: 400 }
       );
@@ -143,7 +137,7 @@ export async function POST(req: Request) {
       );
     }
     if (parseIssues.length > 0 || parsed.orders.length === 0) {
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           error:
@@ -171,7 +165,7 @@ export async function POST(req: Request) {
     );
     if (enriched.issues.length > 0) {
       const firstIssue = enriched.issues[0]?.message;
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           error: firstIssue
@@ -185,10 +179,9 @@ export async function POST(req: Request) {
       );
     }
     const sourceHash = createHash("sha256").update(buffer).digest("hex");
-    const service = supabaseService();
     // The person who previews today's workbook becomes today's planner. While
     // that planning is open, other accounts are blocked (no double work).
-    const dispatchPlan = await startDispatchPlan(service, identity, {
+    const dispatchPlan = await startDispatchPlan(db, identity, {
       sourceHash,
       sourceFilename: file.name || "daily-dispatch.xlsx",
       orders: dispatchPlanOrders(parsed.orders),
@@ -196,7 +189,7 @@ export async function POST(req: Request) {
       replace: form.get("replace_plan") === "1",
     });
     if (!dispatchPlan.ok && dispatchPlan.code === "LOCKED") {
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           code: "DISPATCH_PLAN_LOCKED",
@@ -208,7 +201,7 @@ export async function POST(req: Request) {
       );
     }
     if (!dispatchPlan.ok && dispatchPlan.code === "REPLACE_REQUIRED") {
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           code: "DISPATCH_PLAN_REPLACE_REQUIRED",
@@ -223,7 +216,7 @@ export async function POST(req: Request) {
     // Orders already confirmed in an earlier dispatch (e.g. not shipped yesterday
     // and back in today's sheet) are not deducted again. They stay on the
     // picking sheet and the vehicle labels with the packaging used back then.
-    const { data: confirmedBatches, error: confirmedError } = await service
+    const { data: confirmedBatches, error: confirmedError } = await db
       .from("dispatch_batches")
       .select("source_filename,confirmed_at,orders")
       .eq("status", "CONFIRMED")
@@ -275,7 +268,7 @@ export async function POST(req: Request) {
       dispatchOrders.map((order) => [order.orderId, dispatchCompositionKey(order)])
     );
     const learnedRows = await loadLearnedPackaging(
-      service,
+      db,
       Array.from(compositionKeys.values())
     );
 
@@ -329,7 +322,7 @@ export async function POST(req: Request) {
       catalog
     );
 
-    return NextResponse.json({
+    return Response.json({
       ok: plan.blockers.length === 0 && !nothingNew,
       nothing_new: nothingNew,
       error: nothingNew
@@ -367,19 +360,5 @@ export async function POST(req: Request) {
       cabinet_stock: cabinetStock,
       plan,
     }, { status: plan.blockers.length > 0 && !nothingNew ? 422 : 200 });
-  } catch (error) {
-    if (error instanceof PayloadTooLargeError) {
-      return NextResponse.json(
-        { ok: false, error: error.message },
-        { status: 413 }
-      );
-    }
-    console.error("DISPATCH PREVIEW ERROR", error);
-    return NextResponse.json(
-      { ok: false, error: "The daily dispatch workbook could not be previewed." },
-      { status: 500 }
-    );
-  } finally {
-    await releaseWorkloadLease(admission.leaseId);
   }
-}
+);

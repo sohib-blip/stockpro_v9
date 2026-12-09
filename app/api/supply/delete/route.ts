@@ -1,7 +1,5 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { getApiIdentity } from "@/lib/api-identity";
+import { apiRoute } from "@/lib/api/route";
 import {
   inventoryCommandErrorMessage,
   inventoryCommandErrorStatus,
@@ -15,40 +13,29 @@ const supplyDeleteSchema = z.object({
   id: z.string().uuid(),
 });
 
-function serviceClient() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { persistSession: false } }
-  );
-}
-
-export async function DELETE(req: Request) {
-  try {
-    const parsed = supplyDeleteSchema.safeParse(
-      await req.json().catch(() => null)
-    );
-    if (!parsed.success) {
-      return NextResponse.json(
-        { ok: false, error: "Invalid supply deletion" },
-        { status: 400 }
-      );
-    }
-
-    const identity = getApiIdentity(req);
-    const operationId = parsed.data.operation_id || crypto.randomUUID();
-    const { data, error } = await serviceClient().rpc(
+// Supply: delete an order.
+export const DELETE = apiRoute(
+  {
+    access: ["can_supply"],
+    body: supplyDeleteSchema,
+    maxBytes: 8 * 1024,
+    invalid: "Invalid supply deletion",
+    failure: "Supply delete failed",
+  },
+  async ({ body, identity, db }) => {
+    const operationId = body.operation_id || crypto.randomUUID();
+    const { data, error } = await db.rpc(
       "delete_supply_order",
       {
         p_operation_id: operationId,
         p_actor_id: identity.userId,
-        p_supply_id: parsed.data.id,
+        p_supply_id: body.id,
       }
     );
 
     if (error) {
       console.error("SUPPLY DELETE COMMAND ERROR", error);
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           error: inventoryCommandErrorMessage(
@@ -60,12 +47,6 @@ export async function DELETE(req: Request) {
       );
     }
 
-    return NextResponse.json(data);
-  } catch (error) {
-    console.error("SUPPLY DELETE ERROR", error);
-    return NextResponse.json(
-      { ok: false, error: "Supply delete failed" },
-      { status: 500 }
-    );
+    return Response.json(data);
   }
-}
+);

@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   createDispatchPreviewToken,
+  DispatchPreviewError,
   verifyDispatchPreviewToken,
 } from "../../lib/dispatch-preview-token";
 import type { DispatchOrder } from "../../lib/dispatch-planning";
@@ -55,6 +56,9 @@ describe("dispatch preview signing secret", () => {
     expect(() => verifyDispatchPreviewToken(previous)).toThrow(
       /made before an update\. Refresh the preview/
     );
+    // Meant for the screen: the confirm route shows this message as is.
+    expect(() => verifyDispatchPreviewToken(previous)).toThrow(DispatchPreviewError);
+    expect(() => verifyDispatchPreviewToken("not-a-token")).toThrow(DispatchPreviewError);
   });
 
   it("never falls back to the service-role key", () => {
@@ -65,5 +69,13 @@ describe("dispatch preview signing secret", () => {
     expect(() => verifyDispatchPreviewToken(token)).toThrow(
       "DISPATCH_PREVIEW_SECRET is not set"
     );
+    // A configuration problem: the confirm route hides this message.
+    let thrown: unknown;
+    try {
+      verifyDispatchPreviewToken(token);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).not.toBeInstanceOf(DispatchPreviewError);
   });
 });

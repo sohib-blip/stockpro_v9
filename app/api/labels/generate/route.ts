@@ -1,8 +1,8 @@
+import { z } from "zod";
+import { apiRoute } from "@/lib/api/route";
 import { isDeviceId } from "@/lib/device-serials";
-import { NextResponse } from "next/server";
 import { PDFDocument, StandardFonts, type PDFFont } from "pdf-lib";
 import QRCode from "qrcode";
-import { errorMessage } from "@/lib/error-message";
 
 export const runtime = "nodejs";
 
@@ -21,12 +21,38 @@ async function qrBuffer(text: string): Promise<Uint8Array> {
   return Uint8Array.from(Buffer.from(base64, "base64"));
 }
 
-export async function POST(req: Request) {
-  try {
-    const { labels, w_mm = 105, h_mm = 155 } = await req.json();
+// The screens send these names for the device and the box; unknown fields
+// are ignored.
+const text = z.coerce.string().optional();
+const labelSchema = z.object({
+  imeis: z.array(z.unknown()).max(50_000).optional(),
+  device: text,
+  device_name: text,
+  deviceName: text,
+  bin_id: text,
+  box_no: text,
+  boxNo: text,
+  box: text,
+});
+const generateSchema = z.object({
+  labels: z.array(labelSchema).max(1000).optional(),
+  w_mm: z.coerce.number().min(20).max(500).default(105),
+  h_mm: z.coerce.number().min(20).max(500).default(155),
+});
 
-    if (!Array.isArray(labels) || labels.length === 0) {
-      return NextResponse.json(
+// Label Printing and Inbound: one QR label per box, as a PDF.
+export const POST = apiRoute(
+  {
+    access: ["can_labels"],
+    body: generateSchema,
+    maxBytes: 4 * 1024 * 1024,
+    failure: "Generation failed",
+  },
+  async ({ body }) => {
+    const { labels, w_mm, h_mm } = body;
+
+    if (!labels || labels.length === 0) {
+      return Response.json(
         { ok: false, error: "No labels provided" },
         { status: 400 }
       );
@@ -43,7 +69,7 @@ export async function POST(req: Request) {
       const imeis: string[] = Array.from(
         new Set(
           (label.imeis || [])
-            .map((x: string) => String(x).replace(/\D/g, ""))
+            .map((x) => String(x).replace(/\D/g, ""))
             .filter(isDeviceId)
         )
       );
@@ -113,16 +139,11 @@ export async function POST(req: Request) {
     const pdfBytes = await pdfDoc.save();
     const pdfBuffer = Buffer.from(pdfBytes);
 
-    return new NextResponse(pdfBuffer, {
+    return new Response(pdfBuffer, {
       headers: {
         "Content-Type": "application/pdf",
         "Content-Disposition": "attachment; filename=labels.pdf",
       },
     });
-  } catch (e) {
-    return NextResponse.json(
-      { ok: false, error: errorMessage(e, "Generation failed") },
-      { status: 500 }
-    );
   }
-}
+);

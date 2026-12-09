@@ -1,15 +1,9 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 import * as XLSX from "xlsx";
-import { errorMessage } from "@/lib/error-message";
+import { apiRoute } from "@/lib/api/route";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
 
 // Columns read from accessory_bins.
 type AccessoryStockRow = {
@@ -19,9 +13,11 @@ type AccessoryStockRow = {
   active: boolean;
 };
 
-export async function GET() {
-  try {
-    const { data, error } = await supabase
+// Accessory Outbound: accessory stock as a workbook.
+export const GET = apiRoute(
+  { access: ["can_accessories"], failure: "Export accessories failed" },
+  async ({ db }) => {
+    const { data, error } = await db
       .from("accessory_bins")
       .select("name, current_stock, minimum_stock, active")
       .or("category.is.null,category.neq.Packages")
@@ -54,10 +50,5 @@ export async function GET() {
         "Content-Disposition": `attachment; filename="accessories-stock.xlsx"`,
       },
     });
-  } catch (e) {
-    return NextResponse.json(
-      { ok: false, error: errorMessage(e, "Export accessories failed") },
-      { status: 500 }
-    );
   }
-}
+);

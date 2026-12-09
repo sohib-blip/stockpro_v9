@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 import * as XLSX from "xlsx";
 import {
   returnCountryLabel,
@@ -12,16 +11,11 @@ import {
   readInChunks,
   rowsOrThrow,
 } from "@/lib/supabase/read-all-pages";
-import { errorMessage } from "@/lib/error-message";
+import { apiRoute } from "@/lib/api/route";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
 
 function formatReturnDate(value: string) {
   return new Intl.DateTimeFormat("en-GB", {
@@ -42,11 +36,13 @@ function locationLabel(box?: string | null, floor?: string | null) {
   return values.join(" · ");
 }
 
-export async function GET() {
-  try {
+// Customer Returns: every return as a workbook.
+export const GET = apiRoute(
+  { access: ["can_returns"], failure: "Returns export failed" },
+  async ({ db }) => {
     // Every return is exported: read page by page past the 1,000-row cap.
     const data = await readAllPages((from, to) =>
-      supabase
+      db
         .from("return_records")
         .select(`
           id,
@@ -77,7 +73,7 @@ export async function GET() {
     const bins = await readInChunks(
       data.map((record) => record.device_id).filter(Boolean),
       (ids) =>
-        supabase.from("bins").select("id,name").in("id", ids).then(rowsOrThrow)
+        db.from("bins").select("id,name").in("id", ids).then(rowsOrThrow)
     );
 
     const binMap = Object.fromEntries(
@@ -143,10 +139,5 @@ export async function GET() {
         "Cache-Control": "no-store",
       },
     });
-  } catch (error) {
-    return NextResponse.json(
-      { ok: false, error: errorMessage(error, "Returns export failed") },
-      { status: 500 }
-    );
   }
-}
+);

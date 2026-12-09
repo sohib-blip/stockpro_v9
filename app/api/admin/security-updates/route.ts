@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
-import { NextResponse } from "next/server";
 import { unstable_cache } from "next/cache";
-import { authorizeApiRequest, supabaseService } from "@/lib/auth";
+import { apiRoute } from "@/lib/api/route";
 import { securityAlertAudience } from "@/lib/security-alert-recipients";
 import {
   checkSecurityUpdates,
@@ -29,39 +28,35 @@ const cachedSecurityUpdates = unstable_cache(
   { revalidate: ONE_DAY_SECONDS }
 );
 
-export async function GET(req: Request) {
-  const admin = await authorizeApiRequest(req, ["can_admin"]);
-  if (!admin.ok) {
-    return NextResponse.json(
-      { ok: false, error: admin.error },
-      { status: admin.status }
-    );
-  }
+// Admin: security advisories for the deployed packages, for the IT contacts.
+export const GET = apiRoute(
+  { access: ["can_admin"], failure: "Security update check failed" },
+  async ({ identity, db }) => {
+    // Only the designated IT contacts see the alert (every admin while none is
+    // designated). Other admins get no report and npm is not contacted. If the
+    // list cannot be read, administrators still see the alert rather than nobody.
+    let audience;
+    try {
+      audience = await securityAlertAudience(db, identity.userId);
+    } catch (error) {
+      console.warn("Security alert IT contacts unavailable", error);
+      audience = { visible: true, itContactMissing: false };
+    }
+    if (!audience.visible) {
+      return Response.json({ ok: true, status: "not_recipient" });
+    }
 
-  // Only the designated IT contacts see the alert (every admin while none is
-  // designated). Other admins get no report and npm is not contacted. If the
-  // list cannot be read, administrators still see the alert rather than nobody.
-  let audience;
-  try {
-    audience = await securityAlertAudience(supabaseService(), admin.user.id);
-  } catch (error) {
-    console.warn("Security alert IT contacts unavailable", error);
-    audience = { visible: true, itContactMissing: false };
+    try {
+      const report = await cachedSecurityUpdates();
+      return Response.json({
+        ok: true,
+        status: "checked",
+        it_contact_missing: audience.itContactMissing,
+        ...report,
+      });
+    } catch (error) {
+      console.warn("Security update check unavailable", error);
+      return Response.json({ ok: true, status: "unavailable" });
+    }
   }
-  if (!audience.visible) {
-    return NextResponse.json({ ok: true, status: "not_recipient" });
-  }
-
-  try {
-    const report = await cachedSecurityUpdates();
-    return NextResponse.json({
-      ok: true,
-      status: "checked",
-      it_contact_missing: audience.itContactMissing,
-      ...report,
-    });
-  } catch (error) {
-    console.warn("Security update check unavailable", error);
-    return NextResponse.json({ ok: true, status: "unavailable" });
-  }
-}
+);

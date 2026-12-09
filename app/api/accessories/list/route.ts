@@ -1,31 +1,20 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { apiRoute } from "@/lib/api/route";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+// Active accessories (packages excluded).
+export const GET = apiRoute(
+  { access: ["can_accessories"], failure: "Accessories could not be loaded" },
+  async ({ db }) => {
+    const { data, error } = await db
+      .from("accessory_bins")
+      .select("*")
+      .eq("active", true)
+      .or("category.is.null,category.neq.Packages")
+      .order("name");
+    if (error) throw error;
 
-export async function GET() {
-  const { data, error } = await supabase
-    .from("accessory_bins")
-    .select("*")
-    .eq("active", true)
-    .or("category.is.null,category.neq.Packages")
-    .order("name");
-
-  if (error) {
-    return NextResponse.json(
-      { ok: false, error: error.message },
-      { status: 500 }
-    );
+    return { ok: true, rows: data || [] };
   }
-
-  return NextResponse.json({
-    ok: true,
-    rows: data || [],
-  });
-}
+);

@@ -1,19 +1,8 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import { errorMessage } from "@/lib/error-message";
+import { apiRoute } from "@/lib/api/route";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const SERVICE_ROLE = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-
-function sb() {
-  return createClient(SUPABASE_URL, SERVICE_ROLE, {
-    auth: { persistSession: false },
-  });
-}
 
 // Columns of inbound_history_view (the query selects them all). boxes and
 // imeis are older column names the response still falls back to.
@@ -30,17 +19,20 @@ type InboundHistoryRow = {
   imeis?: number | null;
 };
 
-export async function GET(req: Request) {
-  try {
-    const supabase = sb();
-
+// Inbound: past receptions.
+export const GET = apiRoute(
+  {
+    access: ["can_inbound"],
+    failure: "History failed",
+  },
+  async ({ req, db }) => {
     const url = new URL(req.url);
     const page = Number(url.searchParams.get("page") || 1);
 
     const limit = 50;
     const offset = (page - 1) * limit;
 
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from("inbound_history_view")
       .select("*")
       .order("created_at", { ascending: false })
@@ -60,16 +52,10 @@ export async function GET(req: Request) {
       // warehouse events and must not appear as downloadable history.
       .filter((row) => Number(row.qty_imeis) > 0);
 
-    return NextResponse.json({
+    return Response.json({
       ok: true,
       rows,
       page,
     });
-
-  } catch (e) {
-    return NextResponse.json(
-      { ok: false, error: errorMessage(e, "History failed") },
-      { status: 500 }
-    );
   }
-}
+);

@@ -1,27 +1,19 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { apiRoute } from "@/lib/api/route";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+// Dashboard: devices received and shipped per model.
+export const GET = apiRoute(
+  { access: ["can_dashboard"], failure: "Device flow could not be loaded" },
+  async ({ db }) => {
+    const { data, error } = await db
+      .from("dashboard_device_flow")
+      .select("device,total_in,total_out")
+      .order("device");
+    if (error) throw error;
 
-export async function GET() {
-  const { data, error } = await supabase
-    .from("dashboard_device_flow")
-    .select("device,total_in,total_out")
-    .order("device");
-
-  if (error) {
-    return NextResponse.json({ ok: false, error: error.message });
+    return { ok: true, rows: data ?? [] };
   }
-
-  return NextResponse.json({
-    ok: true,
-    rows: data ?? [],
-  });
-}
+);

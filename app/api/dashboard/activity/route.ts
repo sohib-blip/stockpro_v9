@@ -1,31 +1,20 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { apiRoute } from "@/lib/api/route";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-export const fetchCache = "force-no-store";
 
-const supabase = createClient(
- process.env.NEXT_PUBLIC_SUPABASE_URL!,
- process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+// Dashboard: the 50 latest movements.
+export const GET = apiRoute(
+  { access: ["can_dashboard"], failure: "Recent activity could not be loaded" },
+  async ({ db }) => {
+    const { data, error } = await db
+      .from("dashboard_activity")
+      .select("type,device,qty,created_at,box_code,from_floor,to_floor")
+      .order("created_at", { ascending: false })
+      .limit(50);
+    if (error) throw error;
 
-export async function GET() {
-
-  const { data, error } = await supabase
-    .from("dashboard_activity")
-.select("type,device,qty,created_at,box_code,from_floor,to_floor")
-.order("created_at", { ascending: false })
-.limit(50)
-
-  if (error) {
-    return NextResponse.json({ ok: false, error: error.message });
+    return { ok: true, rows: data ?? [] };
   }
-
-  return NextResponse.json({
-    ok: true,
-    rows: data ?? [],
-  });
-
-}
+);

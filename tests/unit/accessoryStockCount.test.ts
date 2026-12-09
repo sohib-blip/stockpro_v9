@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { signedRequest, TEST_SERVICE_ROLE_KEY } from "./support/signed-request";
 
 type Call = { table?: string; op: string; payload?: unknown; filter?: unknown };
 
@@ -67,14 +68,17 @@ const ACTOR = {
 };
 
 function post(body: unknown) {
-  return new Request("http://localhost/api/accessory-bins", {
+  return signedRequest("/api/accessory-bins", {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...ACTOR },
-    body: JSON.stringify(body),
+    role: "admin",
+    userId: ACTOR["x-stockpro-user-id"],
+    email: ACTOR["x-stockpro-user-email"],
+    body,
   });
 }
 
 beforeEach(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", TEST_SERVICE_ROLE_KEY);
   state.calls = [];
   state.rpcError = null;
   state.insertError = null;

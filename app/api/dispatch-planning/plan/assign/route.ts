@@ -1,9 +1,6 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getApiIdentity } from "@/lib/api-identity";
-import { supabaseService } from "@/lib/auth";
+import { apiRoute } from "@/lib/api/route";
 import { isDispatchPlanLocking } from "@/lib/dispatch-assignments";
-import { readJsonBodyWithinLimit } from "@/lib/security/request-budget";
 import {
   dispatchToday,
   loadDispatchPlanById,
@@ -20,23 +17,18 @@ const schema = z.object({
 });
 
 // Only today's planner assigns, while the plan is open.
-export async function POST(req: Request) {
-  try {
-    const parsed = schema.safeParse(
-      await readJsonBodyWithinLimit(req, 400_000).catch(() => null)
-    );
-    if (!parsed.success) {
-      return NextResponse.json(
-        { ok: false, error: "Invalid order assignment." },
-        { status: 400 }
-      );
-    }
-
-    const identity = getApiIdentity(req);
-    const service = supabaseService();
-    const plan = await loadDispatchPlanById(service, parsed.data.plan_id);
+export const POST = apiRoute(
+  {
+    access: ["can_outbound"],
+    body: schema,
+    maxBytes: 400_000,
+    invalid: "Invalid order assignment.",
+    failure: "The orders could not be assigned.",
+  },
+  async ({ body, identity, db }) => {
+    const plan = await loadDispatchPlanById(db, body.plan_id);
     if (!plan || !isDispatchPlanLocking(plan, dispatchToday())) {
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           error:
@@ -46,7 +38,7 @@ export async function POST(req: Request) {
       );
     }
     if (plan.planner_id !== identity.userId) {
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           error: `${plan.planner_email} is doing today's dispatch planning. Only that person can assign orders.`,
@@ -56,35 +48,35 @@ export async function POST(req: Request) {
     }
 
     const planOrderIds = new Set((plan.orders || []).map((order) => order.orderId));
-    const orderIds = Array.from(new Set(parsed.data.order_ids));
+    const orderIds = Array.from(new Set(body.order_ids));
     if (orderIds.some((orderId) => !planOrderIds.has(orderId))) {
-      return NextResponse.json(
+      return Response.json(
         { ok: false, error: "One or more orders are not part of today's workbook." },
         { status: 400 }
       );
     }
 
-    if (parsed.data.assignee_id === null) {
-      const { error } = await service
+    if (body.assignee_id === null) {
+      const { error } = await db
         .from("dispatch_plan_assignments")
         .delete()
         .eq("plan_id", plan.id)
         .in("order_id", orderIds);
       if (error) throw error;
-      return NextResponse.json({ ok: true, assigned: 0, removed: orderIds.length });
+      return Response.json({ ok: true, assigned: 0, removed: orderIds.length });
     }
 
     const { data: assignee, error: assigneeError } =
-      await service.auth.admin.getUserById(parsed.data.assignee_id);
+      await db.auth.admin.getUserById(body.assignee_id);
     if (assigneeError || !assignee?.user?.email) {
-      return NextResponse.json(
+      return Response.json(
         { ok: false, error: "This user no longer exists." },
         { status: 400 }
       );
     }
 
     const assignedAt = new Date().toISOString();
-    const { error } = await service.from("dispatch_plan_assignments").upsert(
+    const { error } = await db.from("dispatch_plan_assignments").upsert(
       orderIds.map((orderId) => ({
         plan_id: plan.id,
         order_id: orderId,
@@ -96,12 +88,6 @@ export async function POST(req: Request) {
       { onConflict: "plan_id,order_id" }
     );
     if (error) throw error;
-    return NextResponse.json({ ok: true, assigned: orderIds.length, removed: 0 });
-  } catch (error) {
-    console.error("DISPATCH ASSIGN ERROR", error);
-    return NextResponse.json(
-      { ok: false, error: "The orders could not be assigned." },
-      { status: 500 }
-    );
+    return Response.json({ ok: true, assigned: orderIds.length, removed: 0 });
   }
-}
+);

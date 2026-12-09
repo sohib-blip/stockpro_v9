@@ -1,6 +1,6 @@
+import { z } from "zod";
+import { apiRoute } from "@/lib/api/route";
 import { NextResponse } from "next/server";
-import { getApiIdentity } from "@/lib/api-identity";
-import { supabaseService } from "@/lib/auth";
 import {
   loadDispatchInventoryItems,
   type DispatchInventoryItem,
@@ -12,10 +12,6 @@ import {
   parseKinesisNames,
   recordAnswersToLabel,
 } from "@/lib/dispatch-dimensions-input";
-import {
-  PayloadTooLargeError,
-  readJsonBodyWithinLimit,
-} from "@/lib/security/request-budget";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -45,57 +41,57 @@ function toView(item: DispatchInventoryItem) {
 }
 
 // Device Bins and Accessory Inventory records that can carry dimensions.
-export async function GET() {
-  try {
+export const GET = apiRoute(
+  {
+    access: ["can_outbound", "can_bins"],
+    failure: "Device and accessory records could not be loaded",
+  },
+  async () => {
     const inventory = await loadDispatchInventoryItems();
     if (!inventory.available) return reply(503, NOT_INSTALLED);
-    return NextResponse.json(
+    return Response.json(
       { ok: true, items: inventory.items.map(toView) },
       { headers: { "Cache-Control": "no-store" } }
     );
-  } catch (error) {
-    console.error("DISPATCH ITEMS ERROR", error);
-    return reply(500, "Device and accessory records could not be loaded");
   }
-}
+);
 
 // Resolves an unknown Kinesis label from Dispatch Planning: stores dimensions
 // on an existing device or accessory (remembering the label as one of its
 // Kinesis names) or creates a hidden accessory for it.
-export async function POST(req: Request) {
-  let body: Record<string, unknown>;
-  try {
-    const parsed = await readJsonBodyWithinLimit(req, MAX_BODY_BYTES);
-    body = (parsed && typeof parsed === "object" ? parsed : {}) as Record<string, unknown>;
-  } catch (error) {
-    return error instanceof PayloadTooLargeError
-      ? reply(413, "Dimension request is too large")
-      : reply(400, "Invalid dimension request");
-  }
+export const POST = apiRoute(
+  {
+    access: ["can_outbound", "can_bins"],
+    // The fields are checked below with the messages Dispatch Planning shows.
+    body: z.unknown(),
+    maxBytes: MAX_BODY_BYTES,
+    invalid: "Invalid dimension request",
+    failure: "The dimensions could not be saved",
+  },
+  async ({ body: parsed, identity, db }) => {
+    const body = (parsed && typeof parsed === "object" ? parsed : {}) as Record<string, unknown>;
 
-  const label = String(body.label ?? "").replace(/\s+/g, " ").trim();
-  if (!label || label.length > 200 || !dispatchItemKey(label)) {
-    return reply(400, "The Kinesis label is missing");
-  }
-  const labelCheck = parseKinesisNames([label]);
-  if (!labelCheck.ok) return reply(400, labelCheck.error);
+    const label = String(body.label ?? "").replace(/\s+/g, " ").trim();
+    if (!label || label.length > 200 || !dispatchItemKey(label)) {
+      return reply(400, "The Kinesis label is missing");
+    }
+    const labelCheck = parseKinesisNames([label]);
+    if (!labelCheck.ok) return reply(400, labelCheck.error);
 
-  const dimensions = parseDispatchDimensions(body);
-  if (!dimensions.ok) return reply(400, dimensions.error);
-  if (!dimensions.dimensions) return reply(400, "Enter the length, width and height");
-  const { lengthCm, widthCm, heightCm } = dimensions.dimensions;
+    const dimensions = parseDispatchDimensions(body);
+    if (!dimensions.ok) return reply(400, dimensions.error);
+    if (!dimensions.dimensions) return reply(400, "Enter the length, width and height");
+    const { lengthCm, widthCm, heightCm } = dimensions.dimensions;
 
-  const target = (body.target && typeof body.target === "object" ? body.target : {}) as {
-    kind?: unknown;
-    id?: unknown;
-    category?: unknown;
-  };
+    const target = (body.target && typeof body.target === "object" ? body.target : {}) as {
+      kind?: unknown;
+      id?: unknown;
+      category?: unknown;
+    };
 
-  try {
     const inventory = await loadDispatchInventoryItems();
     if (!inventory.available) return reply(503, NOT_INSTALLED);
-    const service = supabaseService();
-    const updatedBy = getApiIdentity(req).email;
+    const updatedBy = identity.email;
 
     if (target.kind === "new_accessory") {
       const existing = inventory.items.find(
@@ -115,7 +111,7 @@ export async function POST(req: Request) {
       const category = ["Consumables", "Harness", "Vision", "Items"].includes(String(target.category))
         ? String(target.category)
         : "Items";
-      const { error } = await service.from("accessory_bins").insert({
+      const { error } = await db.from("accessory_bins").insert({
         name: label,
         category,
         current_stock: 0,
@@ -128,7 +124,7 @@ export async function POST(req: Request) {
       });
       if (error) throw error;
       console.info("DISPATCH DIMENSIONS ADDED", { label, kind: "new_accessory", updatedBy });
-      return NextResponse.json({
+      return Response.json({
         ok: true,
         message: `${label} was added as a hidden accessory with its dimensions.`,
       });
@@ -151,7 +147,7 @@ export async function POST(req: Request) {
     );
     if (conflict) return reply(409, conflict);
 
-    const { error } = await service
+    const { error } = await db
       .from(record.kind === "device" ? "bins" : "accessory_bins")
       .update({
         length_cm: lengthCm,
@@ -164,12 +160,9 @@ export async function POST(req: Request) {
 
     console.info("DISPATCH DIMENSIONS ADDED", { label, kind: record.kind, id: record.id, updatedBy });
     const recordLabel = inventoryBaseName(record.name) || record.name;
-    return NextResponse.json({
+    return Response.json({
       ok: true,
       message: `${recordLabel} now has dimensions and is recognised as "${label}".`,
     });
-  } catch (error) {
-    console.error("DISPATCH DIMENSIONS ERROR", error);
-    return reply(500, "The dimensions could not be saved");
   }
-}
+);

@@ -50,8 +50,9 @@ function discoverProtectedApiOperations() {
       const routeDirectory = relative(apiRoot, directory).split("\\").join("/");
       const pathname = `/api/${routeDirectory}`;
       const source = readFileSync(path, "utf8");
+      // Plain handlers and handlers built with apiRoute (lib/api/route.ts).
       const methods = source.matchAll(
-        /export async function (GET|POST|PUT|PATCH|DELETE)\b/g
+        /export (?:async function|const) (GET|POST|PUT|PATCH|DELETE)\b/g
       );
       for (const match of methods) {
         const method = match[1] as ApiOperation["method"];
@@ -292,7 +293,7 @@ test.describe.serial("StockPro staging end-to-end", () => {
     request,
   }) => {
     const operations = discoverProtectedApiOperations();
-    expect(operations.length).toBeGreaterThan(60);
+    expect(operations.length).toBeGreaterThan(95);
 
     for (const operation of operations) {
       const response = await request.fetch(operation.pathname, {
@@ -341,7 +342,10 @@ test.describe.serial("StockPro staging end-to-end", () => {
     await inviteCard.locator("select").selectOption("viewer");
     await inviteCard.getByRole("button", { name: "Send Invitation" }).click();
     const invitationSent = page.getByText("Invitation sent and access configured");
-    const invitationRateLimit = page.getByText(/email rate limit exceeded/i);
+    // Supabase "email rate limit exceeded", shown in plain words.
+    const invitationRateLimit = page.getByText(
+      "Too many invitation emails were sent. Try again later."
+    );
     await expect(invitationSent.or(invitationRateLimit)).toBeVisible();
 
     if (await invitationSent.isVisible()) {

@@ -1,32 +1,31 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 import * as XLSX from "xlsx";
 import {
   buildAccessoryExportSheets,
   buildAccessoryExportWorkbook,
 } from "@/lib/accessory-export";
-import { errorMessage } from "@/lib/error-message";
+import { apiRoute } from "@/lib/api/route";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
-
-export async function GET() {
-  try {
+// Accessory and packaging stock workbook.
+export const GET = apiRoute(
+  {
+    access: ["can_dashboard", "can_accessories", "can_bins", "can_supply"],
+    failure: "Export accessories failed",
+  },
+  async ({ db }) => {
     const [
       { data: accessories, error: accessoriesError },
       { data: packaging, error: packagingError },
     ] = await Promise.all([
-      supabase
+      db
         .from("accessory_bins")
         .select("name, category, current_stock, minimum_stock, active")
         .or("category.is.null,category.neq.Packages")
         .order("name"),
-      supabase
+      db
         .from("packaging_types")
         .select(
           "code, name, category, length_cm, width_cm, height_cm, on_hand_stock, reserved_stock, minimum_stock, active"
@@ -55,10 +54,5 @@ export async function GET() {
         "Content-Disposition": `attachment; filename="accessories-stock.xlsx"`,
       },
     });
-  } catch (e) {
-    return NextResponse.json(
-      { ok: false, error: errorMessage(e, "Export accessories failed") },
-      { status: 500 }
-    );
   }
-}
+);

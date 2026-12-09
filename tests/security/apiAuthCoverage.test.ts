@@ -19,7 +19,9 @@ describe("API authentication coverage", () => {
     const missingPolicies = findRouteFiles(API_ROOT).flatMap((route) => {
       const source = readFileSync(route, "utf8");
       const methods = Array.from(
-        source.matchAll(/export async function (GET|POST|PUT|PATCH|DELETE)/g),
+        source.matchAll(
+          /export (?:async function|const) (GET|POST|PUT|PATCH|DELETE)\b/g
+        ),
         (match) => match[1]
       );
       const relative = route
@@ -46,8 +48,11 @@ describe("API authentication coverage", () => {
     );
 
     expect(permissionsForApi("/api/cron/low-stock", "GET")).toBeNull();
-    expect(cron).toContain("isCronRequestAuthorized");
-    expect(cron).toContain("CRON_SECRET");
+    // apiRoute checks CRON_SECRET for `access: "cron"` (tests/unit/apiRoute.test.ts).
+    expect(cron).toContain('access: "cron"');
+    const envelope = readFileSync(join(process.cwd(), "lib", "api", "route.ts"), "utf8");
+    expect(envelope).toContain("isCronRequestAuthorized");
+    expect(envelope).toContain("CRON_SECRET");
 
     const login = readFileSync(
       join(API_ROOT, "auth", "login", "route.ts"),

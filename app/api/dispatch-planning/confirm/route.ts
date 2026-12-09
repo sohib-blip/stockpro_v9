@@ -1,10 +1,12 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getApiIdentity } from "@/lib/api-identity";
-import { supabaseService } from "@/lib/auth";
+import { apiRoute } from "@/lib/api/route";
 import { applyDispatchPackagingSelections } from "@/lib/dispatch-planning";
 import { dispatchCompositionKey } from "@/lib/dispatch-learning";
-import { verifyDispatchPreviewToken } from "@/lib/dispatch-preview-token";
+import { hiddenErrorMessage } from "@/lib/api-error";
+import {
+  DispatchPreviewError,
+  verifyDispatchPreviewToken,
+} from "@/lib/dispatch-preview-token";
 import {
   loadDispatchPackagingOptions,
   loadDispatchPackagingRules,
@@ -17,7 +19,6 @@ import {
   inventoryCommandErrorMessage,
   inventoryCommandErrorStatus,
 } from "@/lib/inventory-command-error";
-import { readJsonBodyWithinLimit } from "@/lib/security/request-budget";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,32 +41,39 @@ const schema = z.object({
     .default([]),
 });
 
-export async function POST(req: Request) {
-  try {
-    const parsed = schema.safeParse(
-      await readJsonBodyWithinLimit(req, 1_600_000).catch(() => null)
-    );
-    if (!parsed.success) {
-      return NextResponse.json(
-        { ok: false, error: "Invalid dispatch confirmation." },
-        { status: 400 }
-      );
-    }
-
+// Dispatch Planning: deduct the previewed packaging (signed preview token).
+export const POST = apiRoute(
+  {
+    access: ["can_outbound"],
+    body: schema,
+    maxBytes: 1_600_000,
+    invalid: "Invalid dispatch confirmation.",
+    failure: "Daily dispatch confirmation failed.",
+  },
+  async ({ body, identity, db }) => {
     let preview;
     try {
-      preview = verifyDispatchPreviewToken(parsed.data.preview_token);
+      preview = verifyDispatchPreviewToken(body.preview_token);
     } catch (error) {
-      return NextResponse.json(
-        { ok: false, error: error instanceof Error ? error.message : "Invalid dispatch preview." },
+      return Response.json(
+        {
+          ok: false,
+          error:
+            error instanceof DispatchPreviewError
+              ? error.message
+              : hiddenErrorMessage(
+                "DISPATCH PREVIEW TOKEN ERROR",
+                error,
+                "Invalid dispatch preview."
+              ),
+        },
         { status: 400 }
       );
     }
 
-    const identity = getApiIdentity(req);
-    const heldBy = await dispatchPlanHeldByOther(supabaseService(), identity);
+    const heldBy = await dispatchPlanHeldByOther(db, identity);
     if (heldBy) {
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           code: "DISPATCH_PLAN_LOCKED",
@@ -82,11 +90,11 @@ export async function POST(req: Request) {
     const plan = applyDispatchPackagingSelections(
       preview.orders,
       packages,
-      parsed.data.selections,
+      body.selections,
       packagingRules
     );
     if (plan.blockers.length > 0) {
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           error: "Packaging stock changed or a recommendation is no longer valid. Preview again.",
@@ -100,10 +108,10 @@ export async function POST(req: Request) {
       ...order,
       compositionKey: dispatchCompositionKey(order),
     }));
-    const { data, error } = await supabaseService().rpc(
+    const { data, error } = await db.rpc(
       "confirm_dispatch_batch",
       {
-        p_operation_id: parsed.data.operation_id,
+        p_operation_id: body.operation_id,
         p_actor_id: identity.userId,
         p_actor: identity.email,
         p_source_sha256: preview.sourceHash,
@@ -115,7 +123,7 @@ export async function POST(req: Request) {
     );
 
     if (error) {
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           error: inventoryCommandErrorMessage(
@@ -129,16 +137,10 @@ export async function POST(req: Request) {
     if ((data as { ok?: boolean } | null)?.ok) {
       // The deduction is done: today's planner lock ends, the assignments
       // stay so everyone can still print their vehicle labels today.
-      await confirmDispatchPlan(supabaseService(), identity, preview.sourceHash).catch(
+      await confirmDispatchPlan(db, identity, preview.sourceHash).catch(
         (planError) => console.error("DISPATCH PLAN CONFIRM ERROR", planError)
       );
     }
-    return NextResponse.json(data);
-  } catch (error) {
-    console.error("DISPATCH CONFIRM ERROR", error);
-    return NextResponse.json(
-      { ok: false, error: "Daily dispatch confirmation failed." },
-      { status: 500 }
-    );
+    return Response.json(data);
   }
-}
+);

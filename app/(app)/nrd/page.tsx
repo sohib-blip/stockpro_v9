@@ -159,9 +159,7 @@ export default function NRDPage() {
   if (!email) return;
 
   const res = await apiFetch(
-    `/api/nrd/current?user_email=${encodeURIComponent(
-      email
-    )}&t=${Date.now()}`,
+    `/api/nrd/current?t=${Date.now()}`,
     { cache: "no-store" }
   );
 
@@ -180,9 +178,7 @@ export default function NRDPage() {
   if (!email) return;
 
   const res = await apiFetch(
-    `/api/nrd/history?user_email=${encodeURIComponent(
-      email
-    )}&period_month=${encodeURIComponent(month)}&t=${Date.now()}`,
+    `/api/nrd/history?period_month=${encodeURIComponent(month)}&t=${Date.now()}`,
     { cache: "no-store" }
   );
 
@@ -197,9 +193,7 @@ export default function NRDPage() {
     if (!email) return;
 
     const res = await apiFetch(
-      `/api/nrd/stats?user_email=${encodeURIComponent(
-        email
-      )}&period_month=${encodeURIComponent(month)}&t=${Date.now()}`,
+      `/api/nrd/stats?period_month=${encodeURIComponent(month)}&t=${Date.now()}`,
       { cache: "no-store" }
     );
 
@@ -267,7 +261,6 @@ export default function NRDPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         user_id: userId,
-        user_email: userEmail,
         task,
       }),
     });
@@ -298,9 +291,7 @@ notifyNrdChanged(json.row);
   const res = await apiFetch("/api/nrd/stop", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      user_email: userEmail,
-    }),
+    body: JSON.stringify({}),
   });
 
   const json = await res.json();
@@ -338,7 +329,6 @@ async function stopTaskWithCorrection() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        user_email: userEmail,
         ended_at: new Date(correctEndTime).toISOString(),
       }),
     });
@@ -471,7 +461,7 @@ async function stopTaskWithCorrection() {
         </p>
         </div>
         <div className="prototype-page-actions">
-          <button type="button" className="prototype-button secondary" disabled={!userEmail} onClick={() => downloadApiFile(`/api/nrd/export?user_email=${encodeURIComponent(userEmail)}&period_month=${encodeURIComponent(periodMonth)}`, `nrd-${periodMonth}.xlsx`).catch((error) => setErrorMsg(error.message))}>My Excel export</button>
+          <button type="button" className="prototype-button secondary" disabled={!userEmail} onClick={() => downloadApiFile(`/api/nrd/export?period_month=${encodeURIComponent(periodMonth)}`, `nrd-${periodMonth}.xlsx`).catch((error) => setErrorMsg(error.message))}>My Excel export</button>
           {hasPermission("can_admin") && <button type="button" className="prototype-button secondary" onClick={() => downloadApiFile(`/api/nrd/export-global?period_month=${encodeURIComponent(periodMonth)}`, `nrd-global-${periodMonth}.xlsx`).catch((error) => setErrorMsg(error.message))}>All users (admin)</button>}
         </div>
       </div>
@@ -622,7 +612,7 @@ async function stopTaskWithCorrection() {
 <button
   onClick={() =>
     downloadApiFile(
-      `/api/nrd/export?user_email=${encodeURIComponent(userEmail)}&period_month=${encodeURIComponent(periodMonth)}`,
+      `/api/nrd/export?period_month=${encodeURIComponent(periodMonth)}`,
       `nrd-${periodMonth}.xlsx`
     ).catch((error) => setErrorMsg(error.message))
   }

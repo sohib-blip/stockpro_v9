@@ -1,22 +1,12 @@
-import { NextResponse } from "next/server";
+import { apiRoute } from "@/lib/api/route";
 import { trySyncNrdForUser } from "@/lib/nrd-sync";
-import { createClient } from "@supabase/supabase-js";
-import { resolveApiUserEmail } from "@/lib/api-identity";
+import { foreignEmailResponse, ownUserEmail } from "@/lib/api-identity";
 import * as XLSX from "xlsx";
-import { errorMessage } from "@/lib/error-message";
 import { nrdMonthRange } from "@/lib/nrd-time";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  {
-    auth: { persistSession: false },
-  }
-);
 
 // Columns of nrd_time_logs this export reads (the query selects them all).
 type NrdLogRow = {
@@ -47,21 +37,24 @@ function formatDuration(minutes: number) {
   return `${h}:${String(m).padStart(2, "0")}`;
 }
 
-export async function GET(req: Request) {
-  try {
+// NRD: the signed-in user's month as a workbook.
+export const GET = apiRoute(
+  {
+    access: ["can_nrd"],
+    failure: "NRD export failed",
+  },
+  async ({ req, identity, db }) => {
     const url = new URL(req.url);
 
-    const userEmail = resolveApiUserEmail(
-      req,
-      url.searchParams.get("user_email")
-    );
+    const userEmail = ownUserEmail(identity.email, url.searchParams.get("user_email"));
+    if (!userEmail) return foreignEmailResponse();
     const periodMonth = url.searchParams.get("period_month");
 
     const range = nrdMonthRange(periodMonth);
     // Forgotten tasks end at 17:00 and scheduled tasks are recorded first.
-    await trySyncNrdForUser(supabase, userEmail);
+    await trySyncNrdForUser(db, userEmail);
 
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from("nrd_time_logs")
       .select("*")
       .eq("user_email", userEmail)
@@ -156,7 +149,7 @@ export async function GET(req: Request) {
 
     const safeUser = userEmail.split("@")[0].replace(/[^a-zA-Z0-9_-]/g, "_");
 
-    return new NextResponse(buffer, {
+    return new Response(buffer, {
       headers: {
         "Content-Type":
           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -164,10 +157,5 @@ export async function GET(req: Request) {
         "Cache-Control": "no-store",
       },
     });
-  } catch (e) {
-    return NextResponse.json(
-      { ok: false, error: errorMessage(e, "NRD export failed") },
-      { status: 500 }
-    );
   }
-}
+);

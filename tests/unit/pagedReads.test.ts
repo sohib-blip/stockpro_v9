@@ -6,6 +6,7 @@ import {
   readInChunks,
   rowsOrThrow,
 } from "../../lib/supabase/read-all-pages";
+import { signedRequest, TEST_SERVICE_ROLE_KEY } from "./support/signed-request";
 
 // A fake Supabase client that behaves like PostgREST where it matters here:
 // every response stops at `cap` rows (max_rows), and rows that tie on the
@@ -130,27 +131,18 @@ vi.mock("@supabase/supabase-js", () => ({ createClient: () => client }));
 // Vitest has no "@/" alias here: route imports of real modules are pointed at
 // the actual files, the others are replaced by small fakes.
 vi.mock("@/lib/supabase/read-all-pages", () => import("../../lib/supabase/read-all-pages"));
-vi.mock("@/lib/error-message", () => import("../../lib/error-message"));
+vi.mock("@/lib/api-error", () => import("../../lib/api-error"));
 vi.mock("@/lib/nrd-time", () => import("../../lib/nrd-time"));
 vi.mock("@/lib/supply-orders", () => import("../../lib/supply-orders"));
 vi.mock("@/lib/returns", () => import("../../lib/returns"));
 vi.mock("@/lib/access-control", () => import("../../lib/access-control"));
 vi.mock("@/lib/site-url", () => import("../../lib/site-url"));
-vi.mock("@/lib/auth", () => ({
-  supabaseService: () => client,
-  authorizeApiRequest: async () => ({
-    ok: true,
-    user: { id: "admin-user", email: "admin@stockpro.test" },
-  }),
-}));
+vi.mock("@/lib/auth", () => ({ supabaseService: () => client }));
 vi.mock("@/lib/security-alert-recipients", () => ({
   securityAlertRecipientIds: async () => new Set<string>(),
   saveSecurityAlertRecipient: async () => undefined,
 }));
 vi.mock("@/lib/nrd-sync", () => ({ trySyncNrdForEveryone: async () => undefined }));
-vi.mock("@/lib/api-identity", () => ({
-  getApiIdentity: () => ({ email: "admin@stockpro.test" }),
-}));
 vi.mock("qrcode", () => ({
   default: {
     toDataURL: async (text: string) => {
@@ -286,9 +278,9 @@ describe("routes past the 1,000-row cap", () => {
     };
 
     const { GET } = await import("../../app/api/outbound/export/route");
-    const response = await GET(
-      new Request("http://localhost/api/outbound/export?operation_id=op-eod")
-    );
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", TEST_SERVICE_ROLE_KEY);
+    const response = await GET(signedRequest("/api/outbound/export?operation_id=op-eod"));
+    vi.unstubAllEnvs();
     expect(response.status).toBe(200);
     const rows = sheetRows(await response.arrayBuffer());
     expectAllOnce(
@@ -313,7 +305,9 @@ describe("routes past the 1,000-row cap", () => {
     };
 
     const { GET } = await import("../../app/api/returns/export/route");
-    const response = await GET();
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", TEST_SERVICE_ROLE_KEY);
+    const response = await GET(signedRequest("/api/returns/export"));
+    vi.unstubAllEnvs();
     expect(response.status).toBe(200);
     const rows = sheetRows(await response.arrayBuffer());
     expectAllOnce(
@@ -346,9 +340,11 @@ describe("routes past the 1,000-row cap", () => {
     };
 
     const { GET } = await import("../../app/api/nrd/export-global/route");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", TEST_SERVICE_ROLE_KEY);
     const response = await GET(
-      new Request("http://localhost/api/nrd/export-global?period_month=2026-10")
+      signedRequest("/api/nrd/export-global?period_month=2026-10", { role: "admin" })
     );
+    vi.unstubAllEnvs();
     expect(response.status).toBe(200);
     const body = await response.arrayBuffer();
     const summary = sheetRows(body, "Summary Global");
@@ -375,7 +371,9 @@ describe("routes past the 1,000-row cap", () => {
     };
 
     const { GET } = await import("../../app/api/transfer/history/route");
-    const json = await (await GET()).json();
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", TEST_SERVICE_ROLE_KEY);
+    const json = await (await GET(signedRequest("/api/transfer/history"))).json();
+    vi.unstubAllEnvs();
     expect(json.ok).toBe(true);
     expectAllOnce(
       json.rows.map((row: Row) => row.actor),
@@ -405,7 +403,8 @@ describe("routes past the 1,000-row cap", () => {
     };
 
     const list = await import("../../app/api/supply/list/route");
-    const json = await (await list.GET()).json();
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", TEST_SERVICE_ROLE_KEY);
+    const json = await (await list.GET(signedRequest("/api/supply/list"))).json();
     expectAllOnce(
       json.rows.map((row: Row) => row.order_number),
       supplies.map((supply) => supply.order_number)
@@ -416,7 +415,10 @@ describe("routes past the 1,000-row cap", () => {
     );
 
     const exported = await import("../../app/api/supply/export/route");
-    const rows = sheetRows(await (await exported.GET()).arrayBuffer());
+    const rows = sheetRows(
+      await (await exported.GET(signedRequest("/api/supply/export"))).arrayBuffer()
+    );
+    vi.unstubAllEnvs();
     // 2,500 lines plus one row for each of the 100 orders without lines.
     expect(rows).toHaveLength(ROWS + 100);
     expectAllOnce(
@@ -439,14 +441,16 @@ describe("routes past the 1,000-row cap", () => {
     };
 
     const { GET } = await import("../../app/api/bins/templates/list/route");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", TEST_SERVICE_ROLE_KEY);
     const counts = await (
-      await GET(new Request("http://localhost/api/bins/templates/list"))
+      await GET(signedRequest("/api/bins/templates/list"))
     ).json();
     expect(counts.rule_counts).toEqual({ "device-1": 1500, "device-2": 1000 });
 
     const detail = await (
-      await GET(new Request("http://localhost/api/bins/templates/list?device_id=device-1"))
+      await GET(signedRequest("/api/bins/templates/list?device_id=device-1"))
     ).json();
+    vi.unstubAllEnvs();
     expect(detail.ok).toBe(true);
     expect(new Set(detail.templates.map((t: Row) => t.id)).size).toBe(1500);
     expect(detail.templates[0].accessory_bins.name).toBe("Cable");
@@ -465,7 +469,11 @@ describe("routes past the 1,000-row cap", () => {
     };
 
     const { GET } = await import("../../app/api/admin/users/route");
-    const json = await (await GET(new Request("http://localhost/api/admin/users"))).json();
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", TEST_SERVICE_ROLE_KEY);
+    const json = await (
+      await GET(signedRequest("/api/admin/users", { role: "admin" }))
+    ).json();
+    vi.unstubAllEnvs();
     expect(json.ok).toBe(true);
     expectAllOnce(
       json.users.map((user: Row) => user.email),
@@ -491,9 +499,9 @@ describe("routes past the 1,000-row cap", () => {
     };
 
     const { GET } = await import("../../app/api/inbound/export/route");
-    const response = await GET(
-      new Request("http://localhost/api/inbound/export?batch_id=batch-1")
-    );
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", TEST_SERVICE_ROLE_KEY);
+    const response = await GET(signedRequest("/api/inbound/export?batch_id=batch-1"));
+    vi.unstubAllEnvs();
     expect(response.status).toBe(200);
     const rows = sheetRows(await response.arrayBuffer());
     expectAllOnce(
@@ -521,9 +529,9 @@ describe("routes past the 1,000-row cap", () => {
     };
 
     const { GET } = await import(path);
-    const response = await GET(
-      new Request("http://localhost/api/inbound/labels?batch_id=batch-1")
-    );
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", TEST_SERVICE_ROLE_KEY);
+    const response = await GET(signedRequest("/api/inbound/labels?batch_id=batch-1"));
+    vi.unstubAllEnvs();
     expect(response.status).toBe(200);
     const qrContents = fake.qrContents;
     expect(qrContents).toHaveLength(24);

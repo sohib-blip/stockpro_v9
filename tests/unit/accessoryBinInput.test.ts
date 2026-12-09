@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   accessoryWriteError,
   MAX_ACCESSORY_STOCK,
@@ -90,10 +90,18 @@ describe("accessory bin input", () => {
       status: 409,
       error: 'An accessory named "Power Cable" already exists',
     });
-    expect(accessoryWriteError({ message: "boom" }, "Power Cable")).toEqual({
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(
+      accessoryWriteError(
+        { message: 'relation "accessory_bins" does not exist', code: "42P01" },
+        "Power Cable"
+      )
+    ).toEqual({
       status: 500,
-      error: "boom",
+      error: "Accessory could not be saved",
     });
+    expect(console.error).toHaveBeenCalled();
+    vi.restoreAllMocks();
   });
 
   it("translates the new accessory messages", () => {

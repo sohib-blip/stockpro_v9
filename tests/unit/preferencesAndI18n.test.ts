@@ -73,6 +73,29 @@ describe("theme and language preferences", () => {
     expect(translateUiText("fr", "Short by 4")).toBe("Manque de 4");
   });
 
+  it("translates the inbound rejected rows preview", () => {
+    expect(translateUiText("fr", "Import blocked: 3 rows rejected")).toBe(
+      "Import bloqué : 3 ligne(s) rejetée(s)"
+    );
+    expect(translateUiText("nl", "Import blocked: 1 row rejected")).toBe(
+      "Import geblokkeerd: 1 rij(en) geweigerd"
+    );
+    expect(translateUiText("fr", "Invalid IMEI: 14 digits instead of 15")).toBe(
+      "IMEI invalide : 14 chiffre(s) au lieu de 15"
+    );
+    expect(translateUiText("nl", "Duplicate IMEI (already on row 12)")).toBe(
+      "Dubbel IMEI (al op rij 12)"
+    );
+    expect(translateUiText("fr", "2 duplicate IMEIs in this file")).toBe(
+      "2 IMEI en double dans ce fichier"
+    );
+    expect(translateUiText("nl", "1 duplicate IMEI in this file")).toBe(
+      "1 dubbel IMEI in dit bestand"
+    );
+    expect(translateUiText("fr", "Missing box number")).toBe("Numéro de carton manquant");
+    expect(translateUiText("nl", "Value read")).toBe("Gelezen waarde");
+  });
+
   it("translates the Dispatch Planning screen and its counted sentences", () => {
     expect(translateUiText("fr", "Dispatch Planning")).toBe(
       "Planification des expéditions"

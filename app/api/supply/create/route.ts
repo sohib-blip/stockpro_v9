@@ -1,7 +1,5 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { getApiIdentity } from "@/lib/api-identity";
+import { apiRoute } from "@/lib/api/route";
 import {
   inventoryCommandErrorMessage,
   inventoryCommandErrorStatus,
@@ -32,14 +30,6 @@ const supplyCreateSchema = z
     message: "Offices must be different",
   });
 
-function serviceClient() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { persistSession: false } }
-  );
-}
-
 function makeOrderNumber() {
   const now = new Date();
   const date = [
@@ -51,37 +41,34 @@ function makeOrderNumber() {
   return `SUP-${date}-${suffix}`;
 }
 
-export async function POST(req: Request) {
-  try {
-    const parsed = supplyCreateSchema.safeParse(
-      await req.json().catch(() => null)
-    );
-    if (!parsed.success) {
-      return NextResponse.json(
-        { ok: false, error: "Invalid supply order" },
-        { status: 400 }
-      );
-    }
-
-    const identity = getApiIdentity(req);
-    const operationId = parsed.data.operation_id || crypto.randomUUID();
-    const { data, error } = await serviceClient().rpc(
+// Supply: create a transshipment order.
+export const POST = apiRoute(
+  {
+    access: ["can_supply"],
+    body: supplyCreateSchema,
+    maxBytes: 256 * 1024,
+    invalid: "Invalid supply order",
+    failure: "Supply create failed",
+  },
+  async ({ body, identity, db }) => {
+    const operationId = body.operation_id || crypto.randomUUID();
+    const { data, error } = await db.rpc(
       "create_supply_order",
       {
         p_operation_id: operationId,
         p_actor_id: identity.userId,
         p_actor: identity.email,
         p_order_number: makeOrderNumber(),
-        p_from_office: parsed.data.from_office,
-        p_to_office: parsed.data.to_office,
-        p_comment: parsed.data.comment || null,
-        p_items: parsed.data.items,
+        p_from_office: body.from_office,
+        p_to_office: body.to_office,
+        p_comment: body.comment || null,
+        p_items: body.items,
       }
     );
 
     if (error) {
       console.error("SUPPLY CREATE COMMAND ERROR", error);
-      return NextResponse.json(
+      return Response.json(
         {
           ok: false,
           error: inventoryCommandErrorMessage(
@@ -93,12 +80,6 @@ export async function POST(req: Request) {
       );
     }
 
-    return NextResponse.json(data);
-  } catch (error) {
-    console.error("SUPPLY CREATE ERROR", error);
-    return NextResponse.json(
-      { ok: false, error: "Supply create failed" },
-      { status: 500 }
-    );
+    return Response.json(data);
   }
-}
+);

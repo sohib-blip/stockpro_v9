@@ -1,16 +1,20 @@
-import { NextResponse } from "next/server";
-import { supabaseService } from "@/lib/auth";
+import { z } from "zod";
+import { apiRoute } from "@/lib/api/route";
 import { packagingAvailableStock } from "@/lib/packaging";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export async function GET(req: Request) {
-  try {
-    const includeHidden =
-      new URL(req.url).searchParams.get("include_hidden") === "1";
-    let query = supabaseService()
+// Packaging formats with their stock, for Inventory Setup and Dispatch Planning.
+export const GET = apiRoute(
+  {
+    access: ["can_bins"],
+    query: z.object({ include_hidden: z.string().optional() }),
+    failure: "Packaging inventory could not be loaded",
+  },
+  async ({ query, db }) => {
+    let request = db
       .from("packaging_types")
       .select(
         "id,code,name,category,length_cm,width_cm,height_cm,on_hand_stock,reserved_stock,minimum_stock,active,sort_order,created_at,updated_at"
@@ -18,12 +22,12 @@ export async function GET(req: Request) {
       .order("sort_order", { ascending: true })
       .order("name", { ascending: true });
 
-    if (!includeHidden) query = query.eq("active", true);
+    if (query.include_hidden !== "1") request = request.eq("active", true);
 
-    const { data, error } = await query;
+    const { data, error } = await request;
     if (error) throw error;
 
-    return NextResponse.json({
+    return {
       ok: true,
       rows: (data || []).map((row) => ({
         ...row,
@@ -38,12 +42,6 @@ export async function GET(req: Request) {
           Number(row.reserved_stock || 0)
         ),
       })),
-    });
-  } catch (error) {
-    console.error("PACKAGING LIST ERROR", error);
-    return NextResponse.json(
-      { ok: false, error: "Packaging inventory could not be loaded" },
-      { status: 500 }
-    );
+    };
   }
-}
+);

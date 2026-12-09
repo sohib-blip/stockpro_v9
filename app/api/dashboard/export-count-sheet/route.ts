@@ -1,15 +1,6 @@
 import { NextResponse } from "next/server";
 import ExcelJS from "exceljs";
-import {
-  authorizeCapabilityRequest,
-  supabaseService,
-} from "@/lib/auth";
-import {
-  acquireWorkloadLease,
-  releaseWorkloadLease,
-  workloadRejectionResponse,
-} from "@/lib/security/workload-budget";
-import { errorMessage } from "@/lib/error-message";
+import { apiRoute } from "@/lib/api/route";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -77,25 +68,12 @@ function styleSheet(ws: ExcelJS.Worksheet) {
   styleHeader(ws.getRow(1));
 }
 
-export async function GET(req: Request) {
-  const authorization = await authorizeCapabilityRequest(
-    req,
-    "inventory.export.raw"
-  );
-  if (!authorization.ok) {
-    return NextResponse.json(
-      { ok: false, error: authorization.error },
-      { status: authorization.status }
-    );
-  }
-
-  const admission = await acquireWorkloadLease(req, "countSheetExport", {
-    principal: authorization.user.id,
-  });
-  if (!admission.ok) return workloadRejectionResponse(admission);
-
-  try {
-    const supabase = supabaseService();
+// Dashboard > Export Count Sheet: the end-of-month counting workbook.
+// The route's own permission check (capability inventory.export.raw) is the
+// envelope's signed check now: no second session lookup per export.
+export const GET = apiRoute(
+  { access: ["can_inventory_export"], workload: "countSheetExport", failure: "Export count sheet failed" },
+  async ({ db }) => {
     const allRows: CountSheetRow[] = [];
     const pageSize = 1000;
     const requestedRows = MAX_COUNT_SHEET_ROWS + 1;
@@ -105,18 +83,13 @@ export async function GET(req: Request) {
       const to =
         from + Math.min(pageSize, requestedRows - allRows.length) - 1;
 
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from("stock_export_view")
         .select("item_id, device, imei")
         .order("item_id", { ascending: true })
         .range(from, to);
 
-      if (error) {
-        return NextResponse.json(
-          { ok: false, error: error.message },
-          { status: 500 }
-        );
-      }
+      if (error) throw error;
 
       if (!data || data.length === 0) break;
 
@@ -539,13 +512,5 @@ return new NextResponse(buffer, {
     "Cache-Control": "no-store",
   },
 });
-
-  } catch (e) {
-    return NextResponse.json(
-      { ok: false, error: errorMessage(e, "Export count sheet failed") },
-      { status: 500 }
-    );
-  } finally {
-    await releaseWorkloadLease(admission.leaseId);
   }
-}
+);

@@ -4,7 +4,7 @@ import {
   isVisionDevice,
   type PickingSheetInputOrder,
 } from "../../lib/dispatch-picking-sheet";
-import { translateUiText } from "../../lib/i18n";
+import { translateUiText } from "../../lib/translations";
 
 describe("dispatch picking sheet", () => {
   const orders: PickingSheetInputOrder[] = [

@@ -7,7 +7,7 @@ import {
   type DispatchOrder,
   type PackagingOption,
 } from "../../lib/dispatch-planning";
-import { translateUiText } from "../../lib/i18n";
+import { translateUiText } from "../../lib/translations";
 
 const migration = readFileSync(
   join(process.cwd(), "supabase/migrations/20261026100000_learn_multiple_dispatch_packages.sql"),

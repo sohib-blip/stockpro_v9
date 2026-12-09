@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { permissionsForApi } from "../../lib/access-control";
-import { translateUiText } from "../../lib/i18n";
+import { translateUiText } from "../../lib/translations";
 import { syncNrdForEveryone, syncNrdForUser } from "../../lib/nrd-sync";
 import {
   brusselsDate,

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as XLSX from "xlsx";
 import { describe, expect, it } from "vitest";
-import { translateUiText } from "../../lib/i18n";
+import { translateUiText } from "../../lib/translations";
 import { buildAccessoryEndOfDayPreview } from "../../lib/outbound/accessoryEndOfDay";
 import { parseEndOfDayWorkbook } from "../../lib/outbound/endOfDayParser";
 import {

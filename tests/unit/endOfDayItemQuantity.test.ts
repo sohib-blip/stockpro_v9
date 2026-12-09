@@ -2,7 +2,7 @@ import * as XLSX from "xlsx";
 import { describe, expect, it } from "vitest";
 import { buildAccessoryEndOfDayPreview } from "../../lib/outbound/accessoryEndOfDay";
 import { parseEndOfDayWorkbook } from "../../lib/outbound/endOfDayParser";
-import { translateUiText } from "../../lib/i18n";
+import { translateUiText } from "../../lib/translations";
 
 const ATOM = "865031064765315";
 const NEON = "861778063561681";

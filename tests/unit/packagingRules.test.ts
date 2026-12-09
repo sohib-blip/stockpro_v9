@@ -14,7 +14,7 @@ import {
   type DispatchOrder,
   type PackagingOption,
 } from "../../lib/dispatch-planning";
-import { translateUiText } from "../../lib/i18n";
+import { translateUiText } from "../../lib/translations";
 import { formatPackagingDimensions, packagingCategoryLabel } from "../../lib/packaging";
 import { packagingCreateSchema } from "../../lib/packaging-validation";
 

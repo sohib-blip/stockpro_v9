@@ -3,7 +3,7 @@ import {
   accessoryNameParts,
   spreadsheetSource,
 } from "../../lib/accessory-outbound-preview";
-import { translateUiText } from "../../lib/i18n";
+import { translateUiText } from "../../lib/translations";
 
 describe("accessory outbound preview", () => {
   it("shows the product code under the accessory name", () => {

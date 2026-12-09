@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Locale, translateUiText } from "@/lib/i18n";
+import { Locale, loadTranslationPack, translateWithPack } from "@/lib/i18n";
 
 export type Theme = "light" | "dark";
 
@@ -27,15 +27,32 @@ const PreferencesContext = createContext<PreferencesContextValue | null>(null);
 
 const TEXT_ATTRIBUTES = ["placeholder", "title", "aria-label"] as const;
 
-function DomTranslator({ locale }: { locale: Locale }) {
+type Translation = { locale: Locale; translate: (source: string) => string };
+
+const ENGLISH: Translation = { locale: "en", translate: (source) => source };
+
+// Starts downloading the remembered language while the page is still starting.
+if (typeof window !== "undefined") {
+  try {
+    const storedLocale = window.localStorage.getItem("stockpro-locale");
+    if (storedLocale === "fr" || storedLocale === "nl") {
+      loadTranslationPack(storedLocale).catch(() => undefined);
+    }
+  } catch {
+    // Storage blocked: the provider loads the language once it is known.
+  }
+}
+
+function DomTranslator({ translation }: { translation: Translation }) {
   const originalText = useRef(new WeakMap<Text, string>());
-  const renderedLocale = useRef<Locale>("en");
+  const renderedTranslation = useRef<Translation>(ENGLISH);
   const originalAttributes = useRef(
     new WeakMap<Element, Partial<Record<(typeof TEXT_ATTRIBUTES)[number], string>>>()
   );
 
   useEffect(() => {
-    let comparisonLocale = renderedLocale.current;
+    const translate = translation.translate;
+    let comparisonTranslate = renderedTranslation.current.translate;
 
     const translateTextNode = (node: Text) => {
       // Names such as the StockPro logo opt out with translate="no".
@@ -43,7 +60,7 @@ function DomTranslator({ locale }: { locale: Locale }) {
       const current = node.nodeValue ?? "";
       const previousSource = originalText.current.get(node);
       const previousTranslation = previousSource
-        ? translateUiText(comparisonLocale, previousSource)
+        ? comparisonTranslate(previousSource)
         : null;
 
       if (!previousSource || current !== previousTranslation) {
@@ -51,7 +68,7 @@ function DomTranslator({ locale }: { locale: Locale }) {
       }
 
       const source = originalText.current.get(node) ?? current;
-      const next = translateUiText(locale, source);
+      const next = translate(source);
       if (node.nodeValue !== next) node.nodeValue = next;
     };
 
@@ -63,7 +80,7 @@ function DomTranslator({ locale }: { locale: Locale }) {
         const current = element.getAttribute(attribute) ?? "";
         const previousSource = stored[attribute];
         const previousTranslation = previousSource
-          ? translateUiText(comparisonLocale, previousSource)
+          ? comparisonTranslate(previousSource)
           : null;
 
         if (!previousSource || current !== previousTranslation) {
@@ -71,7 +88,7 @@ function DomTranslator({ locale }: { locale: Locale }) {
         }
 
         const source = stored[attribute] ?? current;
-        const next = translateUiText(locale, source);
+        const next = translate(source);
         if (current !== next) element.setAttribute(attribute, next);
       }
 
@@ -102,8 +119,8 @@ function DomTranslator({ locale }: { locale: Locale }) {
     };
 
     visit(document.body);
-    renderedLocale.current = locale;
-    comparisonLocale = locale;
+    renderedTranslation.current = translation;
+    comparisonTranslate = translate;
 
     const observer = new MutationObserver((mutations) => {
       for (const mutation of mutations) {
@@ -122,7 +139,7 @@ function DomTranslator({ locale }: { locale: Locale }) {
     });
 
     return () => observer.disconnect();
-  }, [locale]);
+  }, [translation]);
 
   return null;
 }
@@ -131,6 +148,7 @@ export default function PreferencesProvider({ children }: { children: ReactNode 
   const [theme, setThemeState] = useState<Theme>("light");
   const [locale, setLocaleState] = useState<Locale>("en");
   const [preferencesReady, setPreferencesReady] = useState(false);
+  const [loadedTranslation, setLoadedTranslation] = useState<Translation>(ENGLISH);
 
   useEffect(() => {
     const storedTheme = window.localStorage.getItem("stockpro-theme");
@@ -155,13 +173,32 @@ export default function PreferencesProvider({ children }: { children: ReactNode 
     window.localStorage.setItem("stockpro-locale", locale);
   }, [locale, preferencesReady]);
 
+  useEffect(() => {
+    if (locale === "en") return;
+    let current = true;
+    loadTranslationPack(locale)
+      .then((pack) => {
+        if (current) {
+          setLoadedTranslation({ locale, translate: (source) => translateWithPack(pack, source) });
+        }
+      })
+      // Download failed: the screen keeps the language it shows and stays usable.
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [locale]);
+
+  // Until the chosen language arrives, the screen keeps the last one shown.
+  const translation = locale === "en" ? ENGLISH : loadedTranslation;
+
   const setTheme = useCallback((next: Theme) => setThemeState(next), []);
   const toggleTheme = useCallback(
     () => setThemeState((current) => (current === "light" ? "dark" : "light")),
     []
   );
   const setLocale = useCallback((next: Locale) => setLocaleState(next), []);
-  const t = useCallback((source: string) => translateUiText(locale, source), [locale]);
+  const t = translation.translate;
 
   const value = useMemo(
     () => ({ theme, locale, setTheme, toggleTheme, setLocale, t }),
@@ -170,7 +207,7 @@ export default function PreferencesProvider({ children }: { children: ReactNode 
 
   return (
     <PreferencesContext.Provider value={value}>
-      <DomTranslator locale={locale} />
+      <DomTranslator translation={translation} />
       {children}
     </PreferencesContext.Provider>
   );

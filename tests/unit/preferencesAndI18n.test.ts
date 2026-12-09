@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { LOCALES, translateUiText } from "../../lib/i18n";
+import { LOCALES, loadTranslationPack, translateWithPack } from "../../lib/i18n";
+import { translateUiText } from "../../lib/translations";
 
 describe("theme and language preferences", () => {
   it("supports English, French and Dutch without changing the English default", () => {
@@ -194,5 +195,20 @@ describe("theme and language preferences", () => {
     expect(provider).toContain('localStorage.setItem("stockpro-theme", theme)');
     expect(provider).toContain('localStorage.setItem("stockpro-locale", locale)');
     expect(layout).toContain('data-theme="light"');
+  });
+
+  it("downloads each language on its own and keeps English without one", async () => {
+    expect(translateWithPack(null, "Sign in")).toBe("Sign in");
+
+    const french = await loadTranslationPack("fr");
+    expect(loadTranslationPack("fr")).toBe(loadTranslationPack("fr"));
+    expect(translateWithPack(french, " Sign in ")).toBe(" Se connecter ");
+    expect(translateWithPack(french, "Aanmelden")).toBe("Aanmelden");
+    expect(
+      translateWithPack(french, "5 IMEIs imported · 0 skipped · Manual inbound")
+    ).toBe("5 IMEI importés · 0 ignorés · Entrée manuelle");
+
+    const dutch = await loadTranslationPack("nl");
+    expect(translateWithPack(dutch, "Sign in")).toBe("Aanmelden");
   });
 });

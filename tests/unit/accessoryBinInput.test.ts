@@ -6,7 +6,7 @@ import {
   MAX_ACCESSORY_STOCK,
   parseAccessoryBinInput,
 } from "../../lib/accessory-bin-input";
-import { translateUiText } from "../../lib/i18n";
+import { translateUiText } from "../../lib/translations";
 
 describe("accessory bin input", () => {
   it("accepts a valid accessory and trims its name", () => {

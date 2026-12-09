@@ -5,6 +5,8 @@ import {
   DeviceMatch,
   ParsedLabel,
   ParseResult,
+  RejectedRow,
+  RejectedRowReason,
   Vendor,
   canonicalize,
   isImei,
@@ -18,13 +20,63 @@ import {
 /**
  * Helpers lecture XLSX
  */
-function sheetToRows(bytes: Uint8Array): unknown[][] {
+function sheetToRows(bytes: Uint8Array): {
+  rows: unknown[][];
+  excelRow: (index: number) => number;
+} {
   const wb = XLSX.read(bytes, { type: "array" });
   const ws = wb.Sheets[wb.SheetNames[0]];
   const rows = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, raw: true });
-  // Blank cells come back as holes; fill them with undefined so that
-  // findIndex/map callbacks always receive a value.
-  return (rows || []).map((row) => Array.from(row));
+  // rows[0] is the first row of the sheet's used range, not always row 1.
+  const firstRow = ws?.["!ref"] ? XLSX.utils.decode_range(ws["!ref"]).s.r : 0;
+  return {
+    // Blank cells come back as holes; fill them with undefined so that
+    // findIndex/map callbacks always receive a value.
+    rows: (rows || []).map((row) => Array.from(row)),
+    excelRow: (index) => firstRow + index + 1,
+  };
+}
+
+function cellText(value: unknown): string {
+  return String(value ?? "").trim();
+}
+
+function isBlankRow(cells: unknown[]): boolean {
+  return cells.every((cell) => cellText(cell) === "");
+}
+
+/**
+ * Collects the rows a parser cannot import so the preview can list them
+ * instead of showing fewer devices than the file without explanation.
+ */
+function createRejections() {
+  const rejected: RejectedRow[] = [];
+  const firstRowByImei = new Map<string, number>();
+
+  const reject = (row: number, value: unknown, reason: RejectedRowReason) => {
+    rejected.push({ row, value: cellText(value).slice(0, 40), reason });
+  };
+
+  return {
+    rejected,
+    reject,
+    // Returns the IMEI, or records why the cell does not hold one.
+    readImei(value: unknown, row: number): string | null {
+      const imei = isImei(value);
+      if (!imei) reject(row, value, cellText(value) ? "invalid_imei" : "missing_imei");
+      return imei;
+    },
+    // Records an IMEI already seen in the file; returns true when repeated.
+    isDuplicate(imei: string, row: number): boolean {
+      const firstRow = firstRowByImei.get(imei);
+      if (firstRow === undefined) {
+        firstRowByImei.set(imei, row);
+        return false;
+      }
+      rejected.push({ row, value: imei, reason: "duplicate_imei", first_row: firstRow });
+      return true;
+    },
+  };
 }
 
 /**
@@ -66,8 +118,9 @@ function detectImeiColumn(rows: unknown[][], maxScanRows = 60): number {
  * TELTONIKA parser for horizontally grouped blocks.
  */
 export function parseTeltonikaExcel(bytes: Uint8Array, devices: DeviceMatch[]): ParseResult {
-  const rows = sheetToRows(bytes);
+  const { rows, excelRow } = sheetToRows(bytes);
   if (!rows.length) return makeFail("Empty excel file", [], {});
+  const rejections = createRejections();
 
   const debug: Record<string, unknown> = {};
   const unknown: string[] = [];
@@ -243,7 +296,10 @@ export function parseTeltonikaExcel(bytes: Uint8Array, devices: DeviceMatch[]): 
     source: "master" | "inner-fallback";
   }> = [];
 
-  for (const b of blocks) {
+  for (const [blockIndex, b] of blocks.entries()) {
+    // A block ends where the next one starts; a shorter block leaves blank
+    // cells below it while its neighbours continue.
+    const blockEnd = blocks[blockIndex + 1]?.start ?? Number.POSITIVE_INFINITY;
     const rawAbove = deviceNameAbove(b.start) || "";
     let currentDeviceDisplay: string | null = null;
 
@@ -262,6 +318,7 @@ export function parseTeltonikaExcel(bytes: Uint8Array, devices: DeviceMatch[]): 
 
     for (let r = headerRowIdx + 1; r < rows.length; r++) {
       const row = rows[r] || [];
+      if (isBlankRow(row.slice(b.start, blockEnd))) continue;
 
       const boxCell1 = row[b.boxCol1];
       const boxCell2 = row[b.boxCol2];
@@ -284,10 +341,26 @@ export function parseTeltonikaExcel(bytes: Uint8Array, devices: DeviceMatch[]): 
         if (boxNo) currentBoxNo = boxNo;
       }
 
-      const imei = isImei(row[b.imeiCol]);
+      // A row holding only a device/box name (no S/N, IMEI, MAC…) only
+      // switches the current device or box; it is not a missing IMEI.
+      const deviceDataCells = row
+        .slice(b.start, blockEnd)
+        .filter((_, offset) => !(header[b.start + offset] || "").includes("box"));
+      if (isBlankRow(deviceDataCells)) continue;
+
+      const imei = rejections.readImei(row[b.imeiCol], excelRow(r));
       if (!imei) continue;
 
-      if (!currentDeviceDisplay || !currentBoxNo) continue;
+      if (!currentDeviceDisplay) {
+        rejections.reject(excelRow(r), imei, "missing_device");
+        continue;
+      }
+      if (!currentBoxNo) {
+        rejections.reject(excelRow(r), imei, "missing_box");
+        continue;
+      }
+      // Repeated IMEIs are still merged by uniq() below; only report them.
+      rejections.isDuplicate(imei, excelRow(r));
 
       const key = `${currentDeviceDisplay}__${currentBoxNo}`;
       if (!byKey.has(key)) {
@@ -323,7 +396,7 @@ export function parseTeltonikaExcel(bytes: Uint8Array, devices: DeviceMatch[]): 
     };
   });
 
-  return makeOk(labels, debug, []);
+  return makeOk(labels, debug, [], rejections.rejected);
 }
 
 /**
@@ -331,8 +404,9 @@ export function parseTeltonikaExcel(bytes: Uint8Array, devices: DeviceMatch[]): 
  * Automatically matches CNHYCV200XEU2025... to CV200.
  */
 export function parseQuicklinkExcel(bytes: Uint8Array, devices: DeviceMatch[]): ParseResult {
-  const rows = sheetToRows(bytes);
+  const { rows, excelRow } = sheetToRows(bytes);
   if (!rows.length) return makeFail("Empty excel file", [], {});
+  const rejections = createRejections();
 
   const multOf = (deviceDisplay: string) =>
     devices.find((d) => d.display === deviceDisplay)?.units_per_imei ?? 1;
@@ -394,11 +468,16 @@ export function parseQuicklinkExcel(bytes: Uint8Array, devices: DeviceMatch[]): 
 
   for (let r = 1; r < rows.length; r++) {
     const row = rows[r] || [];
-    const imei = isImei(row[idxImei]);
+    if (isBlankRow(row)) continue;
+    const imei = rejections.readImei(row[idxImei], excelRow(r));
     if (!imei) continue;
 
     const boxNo = extractBoxNo(row[idxCarton]);
-    if (!boxNo) continue;
+    if (!boxNo) {
+      rejections.reject(excelRow(r), imei, "missing_box");
+      continue;
+    }
+    rejections.isDuplicate(imei, excelRow(r));
 
     const key = `${deviceDisplay}__${boxNo}`;
     if (!byBox.has(key)) byBox.set(key, []);
@@ -420,15 +499,21 @@ export function parseQuicklinkExcel(bytes: Uint8Array, devices: DeviceMatch[]): 
     };
   });
 
-  return makeOk(labels, { ...debug, deviceRawBest, deviceDisplay }, []);
+  return makeOk(
+    labels,
+    { ...debug, deviceRawBest, deviceDisplay },
+    [],
+    rejections.rejected
+  );
 }
 
 /**
  * DIGITALMATTER
  */
 export function parseDigitalMatterExcel(bytes: Uint8Array, devices: DeviceMatch[]): ParseResult {
-  const rows = sheetToRows(bytes);
+  const { rows, excelRow } = sheetToRows(bytes);
   if (!rows.length) return makeFail("Empty excel file", [], {});
+  const rejections = createRejections();
 
   const multOf = (deviceDisplay: string) =>
     devices.find((d) => d.display === deviceDisplay)?.units_per_imei ?? 1;
@@ -463,12 +548,17 @@ export function parseDigitalMatterExcel(bytes: Uint8Array, devices: DeviceMatch[
 
   for (let r = 1; r < rows.length; r++) {
     const row = rows[r] || [];
+    if (isBlankRow(row)) continue;
 
-    const imei = isImei(row[idxImei]);
+    const imei = rejections.readImei(row[idxImei], excelRow(r));
     if (!imei) continue;
 
     const boxNo = String(row[idxBox] ?? "").trim();
-    if (!boxNo) continue;
+    if (!boxNo) {
+      rejections.reject(excelRow(r), imei, "missing_box");
+      continue;
+    }
+    rejections.isDuplicate(imei, excelRow(r));
 
     const key = `${deviceDisplay}__${boxNo}`;
 
@@ -492,14 +582,15 @@ export function parseDigitalMatterExcel(bytes: Uint8Array, devices: DeviceMatch[
     };
   });
 
-  if (labels.length === 0) {
+  // With rejected rows the preview lists them instead of this generic error.
+  if (labels.length === 0 && rejections.rejected.length === 0) {
     return makeFail("DigitalMatter: no valid IMEIs found", [], {
       header,
       sampleTop: rows.slice(0, 10),
     });
   }
 
-  return makeOk(labels, { header, deviceDisplay }, []);
+  return makeOk(labels, { header, deviceDisplay }, [], rejections.rejected);
 }
 
 /**
@@ -513,8 +604,9 @@ export function parseDigitalMatterExcel(bytes: Uint8Array, devices: DeviceMatch[
  * Automatically detects the IMEI column when its header changes.
  */
 export function parseTrustedExcel(bytes: Uint8Array, devices: DeviceMatch[]): ParseResult {
-  const rows = sheetToRows(bytes);
+  const { rows, excelRow } = sheetToRows(bytes);
   if (!rows.length) return makeFail("Empty excel file", [], {});
+  const rejections = createRejections();
 
   const multOf = (deviceDisplay: string) =>
     devices.find((d) => d.display === deviceDisplay)?.units_per_imei ?? 1;
@@ -588,11 +680,11 @@ export function parseTrustedExcel(bytes: Uint8Array, devices: DeviceMatch[]): Pa
   const unsupportedModels = new Set<string>();
   const invalidGroups = new Set<string>();
   const missingBins = new Set<string>();
-  const seenImeis = new Set<string>();
 
   for (let r = headerRowIdx + 1; r < rows.length; r++) {
     const row = rows[r] || [];
-    const imei = isImei(row[idxImei]);
+    if (isBlankRow(row)) continue;
+    const imei = rejections.readImei(row[idxImei], excelRow(r));
     if (!imei) continue;
 
     const rawModel = String(row[idxModel] ?? "").trim();
@@ -615,8 +707,7 @@ export function parseTrustedExcel(bytes: Uint8Array, devices: DeviceMatch[]): Pa
       continue;
     }
 
-    if (seenImeis.has(imei)) continue;
-    seenImeis.add(imei);
+    if (rejections.isDuplicate(imei, excelRow(r))) continue;
 
     const boxNo = rawGroup.slice(podIndex).replace(/^pod/i, "POD").trim();
     const key = `${deviceDisplay}__${boxNo}`;
@@ -654,7 +745,8 @@ export function parseTrustedExcel(bytes: Uint8Array, devices: DeviceMatch[]): Pa
     );
   }
 
-  if (grouped.size === 0) {
+  // With rejected rows the preview lists them instead of this generic error.
+  if (grouped.size === 0 && rejections.rejected.length === 0) {
     return makeFail("Truster: no IMEI parsed from Serial/IMEI column", [], {
       ...debug,
     });
@@ -676,7 +768,8 @@ export function parseTrustedExcel(bytes: Uint8Array, devices: DeviceMatch[]): Pa
       modelMappings: modelToBin,
       mode: "grouped_by_model_and_groupe",
     },
-    []
+    [],
+    rejections.rejected
   );
 }
 

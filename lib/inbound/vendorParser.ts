@@ -27,10 +27,31 @@ export type ParsedLabel = {
 
 export type ParseCounts = { devices: number; boxes: number; items: number };
 
+// A spreadsheet row the parser could not turn into a device. Duplicates are
+// still imported once; every other reason blocks the import.
+export type RejectedRowReason =
+  | "invalid_imei"
+  | "missing_imei"
+  | "missing_box"
+  | "missing_device"
+  | "duplicate_imei";
+
+export type RejectedRow = {
+  row: number; // Excel row number, as shown in the spreadsheet.
+  value: string; // IMEI cell as read, trimmed.
+  reason: RejectedRowReason;
+  first_row?: number; // duplicate_imei: row where the IMEI first appeared.
+};
+
+export function isBlockingRejection(row: RejectedRow): boolean {
+  return row.reason !== "duplicate_imei";
+}
+
 export type ParseOk = {
   ok: true;
   labels: ParsedLabel[];
   unknown_devices: string[];
+  rejected_rows: RejectedRow[];
   debug: Record<string, unknown>;
   counts: ParseCounts;
 };
@@ -156,7 +177,8 @@ export function makeFail(
 export function makeOk(
   labels: ParsedLabel[],
   debug: Record<string, unknown>,
-  unknown_devices: string[] = []
+  unknown_devices: string[] = [],
+  rejected_rows: RejectedRow[] = []
 ): ParseOk {
   const cleaned = (labels || [])
     .map((l) => {
@@ -178,6 +200,7 @@ export function makeOk(
     ok: true,
     labels: cleaned,
     unknown_devices: uniq(unknown_devices).sort(),
+    rejected_rows: [...rejected_rows].sort((a, b) => a.row - b.row),
     debug: debug || {},
     counts: computeCounts(cleaned),
   };
